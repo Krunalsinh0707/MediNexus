@@ -1,0 +1,380 @@
+# API contracts and route inventory
+
+Purpose: source-derived route inventory and cross-agent contract checkpoint. Owner: Codex for backend facts; Antigravity records consumer observations; coordinator resolves conflicts. Updated: 2026-11-28. Source: [FastAPI app](../../backend/src/api.py), [routers](../../backend/src/routers), [frontend clients](../../frontend/src/services). Related: [integration tracker](INTEGRATION_TRACKER.md), [backend handoff](BACKEND_HANDOFF.md), [frontend handoff](FRONTEND_HANDOFF.md). Verification: static AST inspection only; no HTTP requests or tests. A declared route is not proof of deployment, permission correctness, response shape, or E2E integration.
+
+## Contract rules
+
+- This inventory records source-declared method, path, handler, signature names, dependency names, response model and declared status. Router prefixes are joined from literal `APIRouter(prefix=...)` values. Dynamic prefixes or extra app mounts require manual review.
+- A `NOT_VERIFIED` dependency/response means no explicit declaration was found by this static extractor. It does **not** mean the endpoint is unauthenticated; handler code and nested dependencies must be inspected before use.
+- Parameter names do not establish body/query/path position or validation. Open the linked handler and Pydantic schema before changing a consumer. Path parameters are the names inside braces. Query filters, pagination, ownership checks and status/error semantics are NOT_VERIFIED by this inventory unless described below.
+- Standard 401 (authentication), 403 (role/ownership), 404 (missing resource), 409 (state/concurrency), 422 (validation), and 503 (unavailable gateway) must be confirmed per endpoint, not assumed globally.
+- No proposed endpoint is listed as implemented. Changes require the [contract-first handoff](BACKEND_HANDOFF.md).
+
+## High-priority workflow contracts requiring verification
+
+| Workflow | Source owner | Frontend consumer | Known contract concern |
+|---|---|---|---|
+| Availability / booking / status | [appointments_router.py](../../backend/src/routers/appointments_router.py), [appointment_service.py](../../backend/src/appointment_service.py) | [hospitalService.js](../../frontend/src/services/hospitalService.js), [Appointments.jsx](../../frontend/src/pages/patient/Appointments.jsx) | 30-minute Asia/Kolkata slots are source-defined; active slot guard is a source migration. Direct patient cancel/reschedule contract and error mapping need BE-002/FE-002; installed revision NOT_VERIFIED. |
+| Chatbot cancellation | [clinical_actions.py](../../backend/src/clinical_chat/clinical_actions.py), [orchestration.py](../../backend/src/clinical_chat/orchestration.py) | [clinicalChatService.js](../../frontend/src/services/clinicalChatService.js) | Caller-owned rollback path needs BE-001. |
+| Signed order to lab/radiology | [clinical_orders_router.py](../../backend/src/routers/clinical_orders_router.py), [laboratory_router.py](../../backend/src/routers/laboratory_router.py), [radiology_router.py](../../backend/src/routers/radiology_router.py) | department services and workspaces | Authorization, revisions, transaction rollback and clinician result reader require INT-002/QA-002/QA-003. |
+| Medication to pharmacy | [pharmacy_router.py](../../backend/src/routers/pharmacy_router.py), [pharmacy_service.py](../../backend/src/pharmacy_service.py) | [pharmacyService.js](../../frontend/src/services/pharmacyService.js) | Dispensing remains disabled while inventory gateway is unavailable. |
+| Billing / insurer | [billing_router.py](../../backend/src/routers/billing_router.py), [insurance_router.py](../../backend/src/routers/insurance_router.py) | matching frontend services | Manual payment record is not verified settlement; live insurer eligibility unavailable. |
+
+## Route declarations
+
+## admin_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/reports/admin` | `get_admin_data` | current_user: get_current_admin | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/admin_router.py#L24) |
+| `GET` | `/admin/stats` | `get_admin_stats` | db: get_db, current_user: get_current_admin | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/admin_router.py#L112) |
+| `GET` | `/admin/models` | `get_admin_models` | db: get_db, current_user: get_current_admin | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/admin_router.py#L154) |
+| `GET` | `/admin/logs` | `get_admin_logs` | db: get_db, current_user: get_current_admin | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/admin_router.py#L188) |
+
+## analytics_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/analytics/patient` | `get_patient_analytics` | db: get_db, current_user: get_current_user | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/analytics_router.py#L12) |
+| `GET` | `/analytics/hospital` | `get_hospital_analytics` | db: get_db, current_user: get_current_admin | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/analytics_router.py#L36) |
+
+## appointments_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/appointments` | `book_appointment` | db: get_db, current_user: get_current_user, _limiter: rate_limit(max_requests=15, window_seconds=60, prefix='book_app') | `data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/appointments_router.py#L29) |
+| `GET` | `/appointments/my` | `get_patient_appointments` | db: get_db, current_user: get_current_user | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/appointments_router.py#L50) |
+| `GET` | `/appointments/doctor` | `get_doctor_appointments` | db: get_db, current_user: get_current_user | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/appointments_router.py#L71) |
+| `GET` | `/appointments/doctor/{doctor_id}/availability` | `get_appointment_availability` | db: get_db, current_user: get_current_user | `doctor_id, date_str` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/appointments_router.py#L99) |
+| `PUT` | `/appointments/{appointment_id}/status` | `update_appointment_status` | db: get_db, current_user: get_current_user | `appointment_id, update` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/appointments_router.py#L119) |
+
+## auth_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/register` | `register` | _limiter: rate_limit(max_requests=5, window_seconds=600, prefix='register') | `user` | `Token` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/auth_router.py#L61) |
+| `POST` | `/token` | `login` | form_data: dependency, _limiter: rate_limit(max_requests=10, window_seconds=60, prefix='login') | `none explicit` | `Token` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/auth_router.py#L130) |
+| `GET` | `/users/me` | `read_users_me` | current_user: get_current_user | `none explicit` | `User` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/auth_router.py#L170) |
+| `PUT` | `/users/me` | `update_user_me` | current_user: get_current_user | `user_update` | `User` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/auth_router.py#L204) |
+| `GET` | `/users/me/activity` | `get_user_activity` | current_user: get_current_user | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/auth_router.py#L270) |
+
+## billing_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/billing/patients` | `search_patients` | db: get_db, actor: billing_actor | `q` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L47) |
+| `GET` | `/billing/tariffs` | `tariffs` | db: get_db, actor: billing_actor | `department_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L73) |
+| `POST` | `/billing/tariffs` | `create_tariff` | db: get_db, actor: billing_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/billing_router.py#L84) |
+| `GET` | `/billing/invoices` | `invoices` | db: get_db, actor: billing_actor | `patient_id, department_id, encounter_id, status, from_date, to_date, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L107) |
+| `GET` | `/billing/patients/{patient_id}/statement` | `statement` | db: get_db, actor: billing_actor | `patient_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L154) |
+| `POST` | `/billing/invoices` | `create_invoice` | db: get_db, actor: billing_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/billing_router.py#L184) |
+| `GET` | `/billing/invoices/{invoice_id}` | `detail` | db: get_db, actor: billing_actor | `invoice_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L199) |
+| `POST` | `/billing/invoices/{invoice_id}/charges` | `charge` | db: get_db, actor: billing_actor | `invoice_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L204) |
+| `POST` | `/billing/invoices/{invoice_id}/issue` | `issue` | db: get_db, actor: billing_actor | `invoice_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L209) |
+| `POST` | `/billing/invoices/{invoice_id}/cancel` | `cancel` | db: get_db, actor: billing_actor | `invoice_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L214) |
+| `POST` | `/billing/invoices/{invoice_id}/adjustments` | `adjust` | db: get_db, actor: billing_actor | `invoice_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L219) |
+| `POST` | `/billing/invoices/{invoice_id}/adjustments/{adjustment_id}/decision` | `decide` | db: get_db, actor: billing_actor | `invoice_id, adjustment_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L224) |
+| `POST` | `/billing/invoices/{invoice_id}/payments` | `payment` | db: get_db, actor: billing_actor | `invoice_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L230) |
+| `POST` | `/billing/invoices/{invoice_id}/payments/{payment_id}/reverse` | `reverse` | db: get_db, actor: billing_actor | `invoice_id, payment_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L235) |
+| `POST` | `/billing/invoices/{invoice_id}/refund-requests` | `refund` | db: get_db, actor: billing_actor | `invoice_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/billing_router.py#L241) |
+
+## cbc_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/cbc/upload-report` | `upload_cbc_report` | current_user: get_current_user, _limiter: rate_limit(max_requests=10, window_seconds=60, prefix='cbc_upload') | `file` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/cbc_router.py#L47) |
+| `POST` | `/cbc/analyze` | `analyze_manual_cbc` | current_user: get_current_user | `data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/cbc_router.py#L84) |
+| `POST` | `/cbc/save` | `save_cbc_report` | current_user: get_current_user | `report` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/cbc_router.py#L93) |
+| `GET` | `/cbc/history` | `get_cbc_history` | current_user: get_current_user | `limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/cbc_router.py#L123) |
+
+## chatbot_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/chatbot/conversations` | `list_conversations` | current_user: get_current_user | `response` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/chatbot_router.py#L31) |
+| `POST` | `/chatbot/conversations` | `create_new_session` | current_user: get_current_user | `input_data, response` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/chatbot_router.py#L44) |
+| `GET` | `/chatbot/conversations/{conversation_id}/messages` | `get_session_messages` | current_user: get_current_user | `conversation_id, response` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/chatbot_router.py#L57) |
+| `DELETE` | `/chatbot/conversations/{conversation_id}` | `delete_session` | current_user: get_current_user | `conversation_id, response` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/chatbot_router.py#L70) |
+| `POST` | `/chatbot/message` | `send_chat_message` | current_user: get_current_user, _limiter: rate_limit(max_requests=20, window_seconds=60, prefix='chatbot_msg') | `input_data, response` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/chatbot_router.py#L83) |
+
+## clinical_chat_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/clinical-chat/conversations` | `create_patient_conversation` | db: get_db, current_user: require_patient_role | `req` | `PatientSafeConversationResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L66) |
+| `GET` | `/clinical-chat/conversations/my` | `get_my_conversations` | db: get_db, current_user: require_patient_role | `none explicit` | `List[PatientSafeConversationResponse]` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L103) |
+| `DELETE` | `/clinical-chat/conversations/{conversation_id}` | `delete_patient_conversation` | db: get_db, current_user: get_current_user | `conversation_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L147) |
+| `GET` | `/clinical-chat/doctors/{doctor_id}/availability` | `get_doctor_availability_endpoint` | db: get_db, current_user: get_current_user | `doctor_id, date_str` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L176) |
+| `GET` | `/clinical-chat/conversations/{conversation_id}` | `get_conversation_detail` | db: get_db, current_user: get_current_user | `conversation_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L204) |
+| `GET` | `/clinical-chat/conversations/{conversation_id}/messages` | `get_conversation_messages` | db: get_db, current_user: get_current_user | `conversation_id` | `List[ClinicalMessageResponse]` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L288) |
+| `POST` | `/clinical-chat/conversations/{conversation_id}/messages` | `post_conversation_message` | db: get_db, current_user: get_current_user | `conversation_id, req` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L321) |
+| `GET` | `/clinical-chat/doctor/inbox` | `get_doctor_inbox` | db: get_db, current_user: require_doctor_role | `queue, status_filter, urgency_filter, search, updated_since` | `DoctorInboxResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L378) |
+| `POST` | `/clinical-chat/conversations/{conversation_id}/acknowledge` | `acknowledge_alert` | db: get_db, current_user: require_doctor_role | `conversation_id, req` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L514) |
+| `POST` | `/clinical-chat/conversations/{conversation_id}/assign` | `assign_conversation` | db: get_db, current_user: require_doctor_role | `conversation_id, req` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L548) |
+| `POST` | `/clinical-chat/conversations/{conversation_id}/escalate` | `escalate_conversation` | db: get_db, current_user: require_doctor_role | `conversation_id, req` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L604) |
+| `POST` | `/clinical-chat/conversations/{conversation_id}/resolve` | `resolve_conversation` | db: get_db, current_user: require_doctor_role | `conversation_id, req` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L645) |
+| `GET` | `/clinical-chat/conversations/{conversation_id}/events` | `get_conversation_events` | db: get_db, current_user: require_doctor_role | `conversation_id` | `List[ClinicalEventResponse]` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L680) |
+| `GET` | `/clinical-chat/conversations/{conversation_id}/ai-analysis` | `get_conversation_ai_analyses` | db: get_db, current_user: require_doctor_role | `conversation_id` | `List[ClinicalAIAnalysisResponse]` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L727) |
+| `GET` | `/clinical-chat/routing-rules` | `list_routing_rules` | db: get_db, current_user: require_admin_role | `none explicit` | `List[RoutingRuleResponse]` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L757) |
+| `POST` | `/clinical-chat/routing-rules` | `create_routing_rule` | db: get_db, current_user: require_admin_role | `req` | `RoutingRuleResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L783) |
+| `PUT` | `/clinical-chat/routing-rules/{rule_id}` | `update_routing_rule` | db: get_db, current_user: require_admin_role | `rule_id, req` | `RoutingRuleResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L823) |
+| `GET` | `/clinical-chat/doctor-memberships` | `list_doctor_memberships` | db: get_db, current_user: get_current_user | `department_id` | `List[DoctorDepartmentMembershipResponse]` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L868) |
+| `POST` | `/clinical-chat/doctor-memberships` | `create_doctor_membership` | db: get_db, current_user: require_admin_role | `req` | `DoctorDepartmentMembershipResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_chat_router.py#L900) |
+
+## clinical_orders_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/clinical-orders` | `create_order` | db: get_db, actor: order_actor | `data` | `ClinicalOrderResponse` | 201 | [source](../../backend/src/routers/clinical_orders_router.py#L43) |
+| `GET` | `/clinical-orders` | `list_orders` | db: get_db, actor: order_actor | `patient_id, encounter_id, status, limit, offset` | `ClinicalOrderListResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_orders_router.py#L48) |
+| `GET` | `/clinical-orders/{order_id}` | `get_order` | db: get_db, actor: order_actor | `order_id` | `ClinicalOrderResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_orders_router.py#L77) |
+| `POST` | `/clinical-orders/{order_id}/transitions` | `transition_order` | db: get_db, actor: order_actor | `order_id, data` | `ClinicalOrderResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/clinical_orders_router.py#L86) |
+
+## communication_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/communications` | `send_message` | db: get_db, current_user: get_current_user, _limiter: rate_limit(max_requests=30, window_seconds=60, prefix='comm_msg') | `data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/communication_router.py#L21) |
+| `GET` | `/communications/doctor/{doctor_id}` | `get_conversation_with_doctor` | db: get_db, current_user: get_current_user | `doctor_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/communication_router.py#L100) |
+| `GET` | `/communications/patient/{patient_id}` | `get_conversation_with_patient` | db: get_db, current_user: get_current_user | `patient_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/communication_router.py#L120) |
+
+## departments_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/departments` | `list_departments` | db: get_db | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/departments_router.py#L260) |
+| `POST` | `/departments` | `create_department` | db: get_db, current_user: get_current_admin | `dept` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/departments_router.py#L285) |
+| `GET` | `/departments/{dept_identifier}` | `get_department_details` | db: get_db | `dept_identifier` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/departments_router.py#L297) |
+| `GET` | `/departments/{dept_id}/doctors` | `get_department_doctors` | db: get_db | `dept_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/departments_router.py#L385) |
+
+## doctors_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/doctors` | `list_doctors` | db: get_db | `department_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/doctors_router.py#L27) |
+| `POST` | `/doctors` | `create_doctor` | db: get_db, current_user: get_current_admin | `data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/doctors_router.py#L53) |
+| `GET` | `/doctors/me` | `get_doctor_profile` | db: get_db, current_user: get_current_doctor | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/doctors_router.py#L98) |
+| `GET` | `/doctors/patient/{patient_id}` | `get_patient_clinical_summary` | db: get_db, current_user: get_current_doctor | `patient_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/doctors_router.py#L119) |
+
+## emergency_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/emergency/request` | `trigger_emergency` | db: get_db, current_user: get_current_user, _limiter: rate_limit(max_requests=5, window_seconds=300, prefix='emergency_req') | `data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/emergency_router.py#L31) |
+| `GET` | `/emergency/my` | `get_my_emergencies` | db: get_db, current_user: get_current_user | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/emergency_router.py#L69) |
+| `GET` | `/emergency/queue` | `get_emergency_queue` | db: get_db, current_user: get_current_doctor | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/emergency_router.py#L88) |
+| `PUT` | `/emergency/{emergency_id}/status` | `update_emergency_status` | db: get_db, current_user: get_current_doctor | `emergency_id, update` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/emergency_router.py#L113) |
+
+## encounters_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/encounters` | `create` | db: get_db, actor: encounter_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/encounters_router.py#L38) |
+| `GET` | `/encounters` | `list_visits` | db: get_db, actor: encounter_actor | `patient_id, status, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L43) |
+| `GET` | `/encounters/{encounter_id}` | `get_visit` | db: get_db, actor: encounter_actor | `encounter_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L61) |
+| `PUT` | `/encounters/{encounter_id}/assignment` | `assign` | db: get_db, actor: encounter_actor | `encounter_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L70) |
+| `POST` | `/encounters/{encounter_id}/transitions` | `transition` | db: get_db, actor: encounter_actor | `encounter_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L75) |
+| `POST` | `/encounters/{encounter_id}/notes` | `note` | db: get_db, actor: encounter_actor | `encounter_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L80) |
+| `POST` | `/encounters/{encounter_id}/addenda` | `addendum` | db: get_db, actor: encounter_actor | `encounter_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L85) |
+| `POST` | `/encounters/{encounter_id}/vitals` | `vitals` | db: get_db, actor: encounter_actor | `encounter_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L90) |
+| `POST` | `/encounters/{encounter_id}/diagnoses` | `diagnosis` | db: get_db, actor: encounter_actor | `encounter_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L95) |
+| `GET` | `/encounters/{encounter_id}/allergies` | `allergies` | db: get_db, actor: encounter_actor | `encounter_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L100) |
+| `POST` | `/encounters/{encounter_id}/allergies` | `allergy` | db: get_db, actor: encounter_actor | `encounter_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L109) |
+| `POST` | `/encounters/{encounter_id}/allergy-review` | `review` | db: get_db, actor: encounter_actor | `encounter_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/encounters_router.py#L114) |
+
+## inpatient_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/inpatient/wards` | `wards` | db: get_db, actor: inpatient_actor | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L44) |
+| `GET` | `/inpatient/beds` | `beds` | db: get_db, actor: inpatient_actor | `ward_id, status` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L56) |
+| `GET` | `/inpatient/rooms` | `rooms` | db: get_db, actor: inpatient_actor | `ward_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L71) |
+| `GET` | `/inpatient/beds/{bed_id}/history` | `bed_history` | db: get_db, actor: inpatient_actor | `bed_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L83) |
+| `POST` | `/inpatient/beds/{bed_id}/status` | `bed_status` | db: get_db, actor: inpatient_actor | `bed_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L98) |
+| `POST` | `/inpatient/beds/{bed_id}/reservations` | `reserve` | db: get_db, actor: inpatient_actor | `bed_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L103) |
+| `POST` | `/inpatient/beds/{bed_id}/reservations/release` | `release_reservation` | db: get_db, actor: inpatient_actor | `bed_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L108) |
+| `GET` | `/inpatient/admissions` | `admissions` | db: get_db, actor: inpatient_actor | `status, patient_id, ward_id, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L114) |
+| `GET` | `/inpatient/admissions/{admission_id}` | `admission` | db: get_db, actor: inpatient_actor | `admission_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L145) |
+| `POST` | `/inpatient/admissions` | `request_admission` | db: get_db, actor: inpatient_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/inpatient_router.py#L150) |
+| `POST` | `/inpatient/admissions/{admission_id}/decisions` | `decision` | db: get_db, actor: inpatient_actor | `admission_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L155) |
+| `POST` | `/inpatient/admissions/{admission_id}/transfers` | `transfer` | db: get_db, actor: inpatient_actor | `admission_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L161) |
+| `POST` | `/inpatient/admissions/{admission_id}/discharge` | `discharge` | db: get_db, actor: inpatient_actor | `admission_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L167) |
+| `POST` | `/inpatient/admissions/{admission_id}/discharge-plan` | `plan_discharge` | db: get_db, actor: inpatient_actor | `admission_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inpatient_router.py#L173) |
+
+## insurance_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/insurance/policies` | `policies` | db: get_db, actor: insurance_actor | `patient_id, department_id, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L37) |
+| `POST` | `/insurance/policies` | `create_policy` | db: get_db, actor: insurance_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/insurance_router.py#L61) |
+| `GET` | `/insurance/policies/{policy_id}` | `policy_detail` | db: get_db, actor: insurance_actor | `policy_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L70) |
+| `PUT` | `/insurance/policies/{policy_id}` | `update_policy` | db: get_db, actor: insurance_actor | `policy_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L84) |
+| `POST` | `/insurance/policies/{policy_id}/eligibility` | `eligibility` | db: get_db, actor: insurance_actor | `policy_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L90) |
+| `POST` | `/insurance/policies/{policy_id}/release` | `release_policy` | db: get_db, actor: insurance_actor | `policy_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L96) |
+| `GET` | `/insurance/claims` | `claims` | db: get_db, actor: insurance_actor | `patient_id, department_id, status, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L102) |
+| `POST` | `/insurance/claims` | `create_claim` | db: get_db, actor: insurance_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/insurance_router.py#L131) |
+| `GET` | `/insurance/claims/{claim_id}` | `claim_detail` | db: get_db, actor: insurance_actor | `claim_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L140) |
+| `POST` | `/insurance/claims/{claim_id}/transitions` | `transition` | db: get_db, actor: insurance_actor | `claim_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L154) |
+| `POST` | `/insurance/claims/{claim_id}/corrections` | `correction` | db: get_db, actor: insurance_actor | `claim_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L160) |
+| `POST` | `/insurance/claims/{claim_id}/release` | `release_claim` | db: get_db, actor: insurance_actor | `claim_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L166) |
+| `POST` | `/insurance/claims/{claim_id}/remittances` | `reconcile` | db: get_db, actor: insurance_actor | `claim_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/insurance_router.py#L172) |
+
+## inventory_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/inventory/locations` | `locations` | db: get_db, actor: inventory_actor | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L35) |
+| `GET` | `/inventory/items` | `items` | db: get_db, actor: inventory_actor | `search, category, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L43) |
+| `POST` | `/inventory/items` | `create_item` | db: get_db, actor: inventory_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/inventory_router.py#L60) |
+| `GET` | `/inventory/items/{item_id}` | `item_detail` | db: get_db, actor: inventory_actor | `item_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L68) |
+| `GET` | `/inventory/batches` | `batches` | db: get_db, actor: inventory_actor | `location_id, item_id, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L77) |
+| `POST` | `/inventory/receipts` | `receipt` | db: get_db, actor: inventory_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/inventory_router.py#L89) |
+| `GET` | `/inventory/batches/{batch_id}` | `batch_detail` | db: get_db, actor: inventory_actor | `batch_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L97) |
+| `POST` | `/inventory/batches/{batch_id}/movements` | `movement` | db: get_db, actor: inventory_actor | `batch_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L102) |
+| `GET` | `/inventory/movements` | `movements` | db: get_db, actor: inventory_actor | `location_id, limit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L110) |
+| `GET` | `/inventory/reports/stock` | `stock` | db: get_db, actor: inventory_actor | `location_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L127) |
+| `GET` | `/inventory/discrepancies` | `discrepancies` | db: get_db, actor: inventory_actor | `location_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L132) |
+| `POST` | `/inventory/batches/{batch_id}/counts` | `count` | db: get_db, actor: inventory_actor | `batch_id, data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/inventory_router.py#L145) |
+| `POST` | `/inventory/discrepancies/{discrepancy_id}/decision` | `decide` | db: get_db, actor: inventory_actor | `discrepancy_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/inventory_router.py#L155) |
+
+## laboratory_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/laboratory/orders` | `queue` | db: get_db, actor: laboratory_actor | `search, order_id, encounter_id, priority, status, limit, offset` | `LaboratoryQueueResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/laboratory_router.py#L42) |
+| `GET` | `/laboratory/orders/{order_id}` | `detail` | db: get_db, actor: laboratory_actor | `order_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/laboratory_router.py#L59) |
+| `GET` | `/laboratory/orders/{order_id}/final-results` | `final_results` | db: get_db, actor: laboratory_reader | `order_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/laboratory_router.py#L64) |
+| `POST` | `/laboratory/orders/{order_id}/transitions` | `transition` | db: get_db, actor: laboratory_actor | `order_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/laboratory_router.py#L69) |
+| `POST` | `/laboratory/orders/{order_id}/results` | `create_result` | db: get_db, actor: laboratory_actor | `order_id, data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/laboratory_router.py#L74) |
+| `POST` | `/laboratory/orders/{order_id}/results/{result_id}/transitions` | `transition_result` | db: get_db, actor: laboratory_actor | `order_id, result_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/laboratory_router.py#L79) |
+
+## medical_history_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/medical-history/me` | `my_history` | db: get_db, actor: get_current_user | `limit, after, before, cursor` | `HistoryPage` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_history_router.py#L33) |
+| `GET` | `/medical-history/patients/{patient_id}` | `patient_history` | db: get_db, actor: get_current_user | `patient_id, limit, after, before, cursor` | `HistoryPage` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_history_router.py#L42) |
+
+## medical_reports_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/medical-reports/my` | `get_my_reports` | db: get_db, current_user: get_current_user | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L64) |
+| `POST` | `/medical-reports/upload` | `upload_existing_report` | db: get_db, current_user: get_current_user, _limiter: rate_limit(max_requests=10, window_seconds=60, prefix='report_upload') | `file, report_title` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L120) |
+| `POST` | `/medical-reports/hospital` | `create_hospital_report` | db: get_db, current_user: get_current_user | `data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L210) |
+| `GET` | `/medical-reports/doctor/queue` | `get_reports_pending_review` | db: get_db, current_user: get_current_user | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L267) |
+| `GET` | `/medical-reports/patient/{patient_id}` | `get_patient_reports_for_doctor` | db: get_db, current_user: get_current_user | `patient_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L309) |
+| `GET` | `/medical-reports/{report_id}/review/revisions` | `get_report_review_revisions` | db: get_db, current_user: get_current_user | `report_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L348) |
+| `POST` | `/medical-reports/{report_id}/review/revisions` | `amend_report_review` | db: get_db, current_user: get_current_user | `report_id, payload` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L353) |
+| `POST` | `/medical-reports/{report_id}/review` | `review_report` | db: get_db, current_user: get_current_user | `report_id, review_data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L359) |
+| `POST` | `/medical-reports/{report_id}/request-review` | `request_report_review` | db: get_db, current_user: get_current_user | `report_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medical_reports_router.py#L414) |
+
+## medication_orders_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/medication-orders` | `create` | db: get_db, actor: medication_actor | `data` | `MedicationOrderResponse` | 201 | [source](../../backend/src/routers/medication_orders_router.py#L45) |
+| `GET` | `/medication-orders` | `list_orders` | db: get_db, actor: medication_actor | `patient_id, encounter_id, status, limit, offset` | `MedicationOrderListResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medication_orders_router.py#L50) |
+| `GET` | `/medication-orders/{order_id}` | `get_order` | db: get_db, actor: medication_actor | `order_id` | `MedicationOrderResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medication_orders_router.py#L78) |
+| `POST` | `/medication-orders/{order_id}/transitions` | `transition` | db: get_db, actor: medication_actor | `order_id, data` | `MedicationOrderResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/medication_orders_router.py#L87) |
+
+## notifications_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/notifications/my` | `get_my_notifications` | db: get_db, current_user: get_current_user | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/notifications_router.py#L11) |
+| `PUT` | `/notifications/{notification_id}/read` | `mark_read` | db: get_db, current_user: get_current_user | `notification_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/notifications_router.py#L30) |
+
+## nursing_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/nursing/census` | `census` | db: get_db, actor: nursing_actor | `ward_id, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/nursing_router.py#L37) |
+| `GET` | `/nursing/admissions/{admission_id}` | `workspace` | db: get_db, actor: nursing_actor | `admission_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/nursing_router.py#L51) |
+| `POST` | `/nursing/admissions/{admission_id}/observations` | `observation` | db: get_db, actor: nursing_actor | `admission_id, data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/nursing_router.py#L56) |
+| `POST` | `/nursing/admissions/{admission_id}/notes` | `note` | db: get_db, actor: nursing_actor | `admission_id, data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/nursing_router.py#L62) |
+| `POST` | `/nursing/admissions/{admission_id}/plans` | `plan` | db: get_db, actor: nursing_actor | `admission_id, data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/nursing_router.py#L68) |
+| `POST` | `/nursing/admissions/{admission_id}/plans/{plan_id}/transitions` | `plan_transition` | db: get_db, actor: nursing_actor | `admission_id, plan_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/nursing_router.py#L74) |
+| `POST` | `/nursing/admissions/{admission_id}/plans/{plan_id}/tasks` | `task` | db: get_db, actor: nursing_actor | `admission_id, plan_id, data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/nursing_router.py#L80) |
+| `POST` | `/nursing/admissions/{admission_id}/tasks/{task_id}/transitions` | `task_transition` | db: get_db, actor: nursing_actor | `admission_id, task_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/nursing_router.py#L86) |
+
+## password_reset
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/forgot-password` | `forgot_password` | db: get_db, _limiter: rate_limit(max_requests=5, window_seconds=600, prefix='forgot_pw') | `req, request` | `PasswordResetResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/password_reset.py#L46) |
+| `POST` | `/verify-otp` | `verify_otp` | db: get_db, _limiter: rate_limit(max_requests=10, window_seconds=60, prefix='verify_otp') | `req` | `PasswordResetResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/password_reset.py#L95) |
+| `POST` | `/reset-password` | `reset_password` | db: get_db, _limiter: rate_limit(max_requests=5, window_seconds=600, prefix='reset_pw') | `req` | `PasswordResetResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/password_reset.py#L120) |
+
+## patients_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/patients/search` | `search_patients` | db: get_db, actor: require_patient_management_role | `request` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/patients_router.py#L97) |
+| `POST` | `/patients` | `register_patient` | db: get_db, actor: require_patient_management_role | `request` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/patients_router.py#L121) |
+
+## pharmacy_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/pharmacy/prescriptions` | `queue` | db: get_db, actor: pharmacy_actor | `search, prescription_id, priority, status, limit, offset` | `PharmacyQueueResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/pharmacy_router.py#L20) |
+| `GET` | `/pharmacy/prescriptions/{order_id}` | `detail` | db: get_db, actor: pharmacy_actor | `order_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/pharmacy_router.py#L40) |
+| `POST` | `/pharmacy/prescriptions/{order_id}/transitions` | `transition` | db: get_db, actor: pharmacy_actor | `order_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/pharmacy_router.py#L45) |
+
+## radiology_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/radiology/orders` | `create` | db: get_db, actor: clinician | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/radiology_router.py#L19) |
+| `GET` | `/radiology/orders` | `queue` | db: get_db, actor: staff | `search, order_id, encounter_id, modality, body_region, priority, status, limit, offset` | `RadiologyQueueResponse` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/radiology_router.py#L21) |
+| `GET` | `/radiology/orders/{order_id}` | `detail` | db: get_db, actor: staff | `order_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/radiology_router.py#L26) |
+| `GET` | `/radiology/orders/{order_id}/released-report` | `released` | db: get_db, actor: clinician | `order_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/radiology_router.py#L28) |
+| `POST` | `/radiology/orders/{order_id}/transitions` | `transition` | db: get_db, actor: staff | `order_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/radiology_router.py#L30) |
+| `POST` | `/radiology/orders/{order_id}/reports` | `report` | db: get_db, actor: staff | `order_id, data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/radiology_router.py#L32) |
+| `POST` | `/radiology/orders/{order_id}/reports/{report_id}/transitions` | `report_transition` | db: get_db, actor: staff | `order_id, report_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/radiology_router.py#L34) |
+
+## reports_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `POST` | `/reports/save` | `save_report` | current_user: get_current_user | `report` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/reports_router.py#L49) |
+| `GET` | `/reports/history` | `get_user_history` | current_user: get_current_user | `limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/reports_router.py#L112) |
+| `POST` | `/heart/save` | `save_heart_report` | current_user: get_current_user | `report` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/reports_router.py#L143) |
+| `GET` | `/heart/history` | `get_heart_history` | current_user: get_current_user | `limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/reports_router.py#L173) |
+| `POST` | `/hypertension/save` | `save_htn_report` | current_user: get_current_user | `report` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/reports_router.py#L194) |
+| `GET` | `/hypertension/history` | `get_htn_history` | current_user: get_current_user | `limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/reports_router.py#L224) |
+| `GET` | `/reports/pdf/{report_type}/{report_id}` | `export_report_pdf` | current_user: get_current_user | `report_type, report_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/reports_router.py#L244) |
+
+## workforce_router
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/workforce/departments` | `departments` | db: get_db, actor: workforce_actor | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L58) |
+| `GET` | `/workforce/wards` | `wards` | db: get_db, actor: workforce_actor | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L65) |
+| `GET` | `/workforce/locations` | `locations` | db: get_db, actor: workforce_actor | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L74) |
+| `GET` | `/workforce/staff` | `staff` | db: get_db, actor: workforce_actor | `search, role, department_id, active, limit, offset` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L83) |
+| `GET` | `/workforce/staff/{user_id}` | `staff_detail` | db: get_db, actor: workforce_actor | `user_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L152) |
+| `GET` | `/workforce/assignments` | `assignments` | db: get_db, actor: workforce_actor | `user_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L161) |
+| `POST` | `/workforce/assignments` | `create_assignment` | db: get_db, actor: workforce_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/workforce_router.py#L172) |
+| `POST` | `/workforce/assignments/{assignment_id}/change` | `change_assignment` | db: get_db, actor: workforce_actor | `assignment_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L178) |
+| `GET` | `/workforce/assignments/{assignment_id}/events` | `assignment_events` | db: get_db, actor: workforce_actor | `assignment_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L185) |
+| `GET` | `/workforce/shifts` | `shifts` | db: get_db, actor: workforce_actor | `user_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L195) |
+| `POST` | `/workforce/shifts` | `create_shift` | db: get_db, actor: workforce_actor | `data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/workforce_router.py#L209) |
+| `POST` | `/workforce/shifts/{shift_id}/change` | `change_shift` | db: get_db, actor: workforce_actor | `shift_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L214) |
+| `GET` | `/workforce/shifts/{shift_id}/events` | `shift_events` | db: get_db, actor: workforce_actor | `shift_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L221) |
+| `GET` | `/workforce/attendance` | `attendance` | db: get_db, actor: workforce_actor | `user_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L231) |
+| `POST` | `/workforce/shifts/{shift_id}/clock-in` | `clock_in` | db: get_db, actor: workforce_actor | `shift_id` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/workforce_router.py#L247) |
+| `POST` | `/workforce/attendance/{attendance_id}/clock-out` | `clock_out` | db: get_db, actor: workforce_actor | `attendance_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L253) |
+| `POST` | `/workforce/attendance/{attendance_id}/corrections` | `correction` | db: get_db, actor: workforce_actor | `attendance_id, data` | `NOT_VERIFIED` | 201 | [source](../../backend/src/routers/workforce_router.py#L260) |
+| `GET` | `/workforce/attendance/{attendance_id}/events` | `attendance_events` | db: get_db, actor: workforce_actor | `attendance_id` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L270) |
+| `GET` | `/workforce/corrections` | `corrections` | db: get_db, actor: workforce_actor | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L280) |
+| `POST` | `/workforce/corrections/{correction_id}/decision` | `decision` | db: get_db, actor: workforce_actor | `correction_id, data` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/routers/workforce_router.py#L293) |
+
+## api
+
+| Method | Path | Handler | Declared dependency | Signature inputs | Declared response model | Declared status | Source |
+|---|---|---|---|---|---|---|---|
+| `GET` | `/` | `root` | NOT_VERIFIED (inspect handler) | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/api.py#L210) |
+| `GET` | `/health` | `health_check` | db: get_db | `none explicit` | `NOT_VERIFIED` | framework default / NOT_VERIFIED | [source](../../backend/src/api.py#L219) |
+
+Inventory count: 205 statically discovered decorators across 30 source files. Registration and full semantics must be traced through `src/api.py` before release.

@@ -1,0 +1,24 @@
+# Security and clinical safety register
+
+Purpose: track source-confirmed clinical and security hazards and verification gaps. Owner: Codex for backend controls, Antigravity for patient-facing display, coordinator for cross-module risk. Updated: 2026-11-28. Source: [auth](../../backend/src/auth.py), [dashboard](../../frontend/src/pages/patient/PatientDashboard.jsx), [dashboard hook](../../frontend/src/hooks/useDashboard.js), [chat actions](../../backend/src/clinical_chat/clinical_actions.py), [pharmacy service](../../backend/src/pharmacy_service.py), other cited files below. Related: [issues](KNOWN_ISSUES.md), [tasks](REMAINING_TASKS.md), [decisions](ARCHITECTURE_DECISIONS.md). Verification: source inspection only; no penetration test, compliance review, database proof or clinical certification.
+
+## Control requirements
+
+Authentication must use an operator-supplied signing key; credential hashing, token lifetime and reset behavior need negative tests. Backend role and resource ownership checks are authoritative; frontend guards only control navigation. Department and workforce assignments must be active and scoped at query and service layers. Patient identity and clinical data require privacy, access logging, retention and encryption review; encryption-at-rest status is NOT_VERIFIED. Validate inputs and redact errors. Audit records and notifications must share an explicit request transaction or a documented durable delivery boundary. Preserve versions, locks, revision history and provenance. Unavailable clinical data must be displayed as unavailable with source, unit and timestamp where provided. AI output is assistive and must not masquerade as measured evidence. Use only synthetic data in tests. Backup/restore and secret rotation require operator proof.
+
+**Pharmacy dispensing stays disabled** until atomic inventory decrement and dispensing are designed, approved and verified. Do not present gateway, insurer, PACS or payment systems as live without evidence.
+
+| Risk | Severity / module | Source evidence and impact | Mitigation / owner / task | Verification and status |
+|---|---|---|---|---|
+| R-01 | P0 / patient dashboard | `PatientDashboard.jsx` fallback measurements can appear as real vitals. | Remove fallback; Antigravity / FE-001. | Empty/partial-data UI tests and review; OPEN, source-confirmed. |
+| R-02 | P0 / dashboard trend | `useDashboard.js` simulated trend points can imply a measured trajectory. | Render unavailable; Antigravity / FE-001. | Mock tests and visual check; OPEN, source-confirmed. |
+| R-03 | P0 / AI confidence display | `useDashboard.js` constructs confidence scores when data absent. | Remove artificial scores; Antigravity / FE-001. | Patient-facing no-data check; OPEN, source-confirmed. |
+| R-04 | P0 / chat transaction | `clinical_actions.py` cancellation exception path calls `db.rollback()` on orchestration session. It can erase caller-owned flushed message/audit state and allow inconsistent response handling. | Define owner-level rollback; Codex / BE-001. | Focused mock plus approved persisted rollback proof; OPEN, source-confirmed call path. |
+| R-05 | P1 / appointment | `appointment_service.py` and slot-guard migration define conflict handling, but installed constraint and concurrent rescheduling behavior are NOT_VERIFIED here. | Approve isolated concurrency proof; Codex / INT-001. | Two-request conflict and rollback test; verification gap. |
+| R-06 | P0 / pharmacy | `pharmacy_service.py` uses `UnavailableInventoryGateway`; dispensing cannot safely claim stock atomically. | Keep disabled; Codex / BE-003. | Approved inventory transaction proof; BLOCKED. |
+| R-07 | P2 / lab | `laboratory_service.py` uses unavailable reference-range gateway; abnormality interpretation lacks approved source. | Obtain clinical governance decision; Codex / BE-004. | Approved range provenance and result tests; BLOCKED. |
+| R-08 | P3 / radiology | `radiology_service.py` reports `pacs_available: False`; imaging exchange unavailable. | Scope decision; Codex / INT-003. | Approved PACS test; DEFERRED pending decision. |
+| R-09 | P2 / billing | `billing_service.py` records payments internally; external settlement is NOT_VERIFIED. | Label manual record; Codex / INT-004. | Reconciliation/settlement integration proof; BLOCKED by provider decision. |
+| R-10 | P3 / insurance | `insurance_service.py` lacks verified live eligibility connection. | Keep manual workflow clear; Codex / INT-005. | Insurer contract test; BLOCKED by provider decision. |
+
+Severity reflects potential harm/release risk, not likelihood. Additional verification: RBAC and ownership (QA-001), audit completeness (QA-008), external failure handling, persistent storage, secrets rotation and restore drills (OPS-001). No regulatory compliance or clinical certification is claimed.

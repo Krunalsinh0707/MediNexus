@@ -1,0 +1,67 @@
+# Architecture decision register
+
+Purpose: distinguish approved decisions from proposals and record their consequences. Owner: ChatGPT coordinator, with affected agent review. Updated: 2026-11-28. Source: [repository baseline](../../README.md), [root agent instructions](../../AGENTS.md), [appointment scheduling](../../backend/src/appointment_service.py), [pharmacy gateway](../../backend/src/pharmacy_service.py), user DOC-001 request. Related: [roadmap](DEVELOPMENT_ROADMAP.md), [tasks](REMAINING_TASKS.md), [safety](SECURITY_AND_CLINICAL_SAFETY.md). Verification: decisions are governance records; implementation and runtime compliance are NOT_VERIFIED unless linked to tests.
+
+## ADR-001 — Antigravity frontend and Codex backend ownership
+
+- **Date / status / approval:** 2026-11-28 / Accepted / explicit DOC-001 instruction.
+- **Context / problem:** Concurrent agents can edit the same files or diverge on contracts.
+- **Options / decision:** Shared unrestricted edits or bounded ownership; use Antigravity for frontend and Codex for backend, with ChatGPT coordination. Shared config and cross-module work need explicit allocation.
+- **Rationale / consequences / risks:** Reduces conflicts; cross-agent handoff may add latency. Agents may read other side but not edit its app files without approved allocation.
+- **Affected modules / tasks:** All; DOC-001, FE-001, BE-001, INT-001.
+
+## ADR-002 — Repository-based shared documentation
+
+- **Date / status / approval:** 2026-11-28 / Accepted / explicit DOC-001 instruction.
+- **Context / problem:** Conversation context is temporary and repeated analysis is costly.
+- **Options / decision:** Conversation-only or repository docs; maintain `docs/shared` with short `SESSION_CONTEXT.md` and task-specific reading.
+- **Rationale / consequences / risks:** Persistent state, but stale docs can mislead; record source and date, reconcile rather than overwrite.
+- **Affected modules / tasks:** All; DOC-001.
+
+## ADR-003 — API contract-first integration
+
+- **Date / status / approval:** 2026-11-28 / Accepted as coordination protocol in DOC-001; API-specific changes still require review.
+- **Context / problem:** UI can assume endpoints and error behavior that backend does not provide.
+- **Options / decision:** Parallel assumption or documented backend contract first; publish method, validation, auth, shape, status/errors and compatibility before dependent frontend change.
+- **Rationale / consequences / risks:** Prevents disconnected UI; contract inventory is currently static and requires endpoint-specific verification.
+- **Affected modules / tasks:** Appointments and every cross-module workflow; BE-002, FE-002, INT-001.
+
+## ADR-004 — Explicit request-level transaction ownership
+
+- **Date / status / approval:** 2026-11-28 / Proposed; safety objective, not blanket proof that current code complies.
+- **Context / problem:** Nested rollback in chat cancellation can disturb caller-owned flushed records.
+- **Options / decision:** Action-level commit/rollback or request owner. Proposed: orchestration/request owner commits or rolls back complete booking/cancellation/audit work; nested service raises safe errors without owning outer rollback.
+- **Rationale / consequences / risks:** Atomicity; external notifications need separate boundary/outbox design. No changes approved by this ADR alone.
+- **Affected modules / tasks:** Chat, appointment, audit; BE-001, INT-001.
+
+## ADR-005 — No fabricated patient-facing clinical data
+
+- **Date / status / approval:** 2026-11-28 / Accepted / explicit DOC-001 safety rule.
+- **Context / problem:** Dashboard source contains fallback measurements, simulated trends and artificial confidence.
+- **Options / decision:** Fabricated defaults or unavailable states; render unavailable unless source-backed, preserving unit/time/provenance.
+- **Rationale / consequences / risks:** Prevents false clinical impression; UI needs intentional empty states.
+- **Affected modules / tasks:** Patient dashboard; FE-001.
+
+## ADR-006 — Pharmacy dispensing safety boundary
+
+- **Date / status / approval:** 2026-11-28 / Accepted / explicit DOC-001 instruction and earlier user safety boundary.
+- **Context / problem:** Inventory gateway is unavailable; stock decrement and dispensing atomicity unproved.
+- **Options / decision:** Enable partial workflow or keep dispensing disabled; keep disabled pending approved implementation and verification.
+- **Rationale / consequences / risks:** Avoids false inventory claims; pharmacy operational scope limited.
+- **Affected modules / tasks:** Pharmacy, inventory; BE-003.
+
+## ADR-007 — Synthetic patient data for testing
+
+- **Date / status / approval:** 2026-11-28 / Accepted / explicit user restriction across prior MediNexus work and DOC-001.
+- **Context / problem:** Clinical records are sensitive; shared main DB fixtures risk privacy and sequence changes.
+- **Options / decision:** Existing real records or synthetic isolated fixtures; use synthetic records only under separately approved target and guard. No DB action authorized by this ADR.
+- **Rationale / consequences / risks:** Protects privacy; isolated provisioning remains an operator decision, MRN sequences are nontransactional.
+- **Affected modules / tasks:** Integration tests, DB infrastructure; QA-001–QA-008, DB-001.
+
+## ADR-008 — First-release scope and external integrations
+
+- **Date / status / approval:** 2026-11-28 / Proposed / operator decision pending.
+- **Context / problem:** PACS, live insurer, payment settlement, approved lab ranges, durable storage and dispensing have different release consequences.
+- **Options / decision:** Narrow release with explicit unavailable states; or fund and verify external integrations. Select scope only after clinical/operational sign-off.
+- **Rationale / consequences / risks:** Unresolved scope can block acceptance and safe UI claims.
+- **Affected modules / tasks:** All; ARCH-001, BE-003/004, INT-003/004/005, OPS-001.

@@ -1,0 +1,11 @@
+# Frontend development instructions
+
+Purpose: guide Antigravity's frontend ownership. Owner: frontend agent. Updated: 2026-11-28. Source: [package](package.json), [routes](src/App.jsx), [API clients](src/services), [patient dashboard](src/pages/patient/PatientDashboard.jsx). Related: [frontend handoff](../docs/shared/FRONTEND_HANDOFF.md), [API contracts](../docs/shared/API_CONTRACTS.md). Verification: source inspection only; commands listed below were not run for DOC-001.
+
+The app uses React 19, Vite 8, React Router 7, Axios, Tailwind/CSS, and JavaScript. Pages are under `src/pages/`, shared components under `src/components/`, hooks under `src/hooks/`, context under `src/context/`, and API clients under `src/services/`. Follow the protected patient, doctor, department, and admin route patterns in `src/App.jsx`. Keep backend authorization authoritative.
+
+Own frontend application files and frontend tests; inspect backend read-only. Use existing service clients and document new or changed contracts in [frontend handoff](../docs/shared/FRONTEND_HANDOFF.md) and [API contracts](../docs/shared/API_CONTRACTS.md) before relying on them. Backend endpoint changes belong to Codex. Shared configuration needs coordination.
+
+Use `npm run dev`, `npm run build`, and `npm run lint` only when authorized and after checking side effects. `package.json` lists focused `npm run test:<module>` commands using Node's test runner; record results, never assume they passed. Handle loading, empty, success, and error states. Show actionable 401 (authenticate), 403 (access denied), 404 (missing resource), 409 (reload/conflict), 422 (correct input), and 503 (unavailable dependency) behavior. Keep accessible labels, keyboard interactions, and responsive layouts.
+
+Never fabricate clinical measurements, simulated trends, or model confidence for a patient-facing view. Missing values must appear unavailable; preserve units, timestamp, and provenance from the API. Do not claim an external integration works when its backend gateway is unavailable. Avoid logging sensitive API payloads; use authenticated API service conventions. Never invent endpoints or response fields. Current P0 defect and task: [FE-001](../docs/shared/REMAINING_TASKS.md#fe-001--remove-fabricated-clinical-dashboard-data). See [clinical safety](../docs/shared/SECURITY_AND_CLINICAL_SAFETY.md).
