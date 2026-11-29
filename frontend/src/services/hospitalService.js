@@ -36,6 +36,13 @@ export const bookAppointment = async (appointmentData) => {
   return response.data;
 };
 
+export const getAppointmentAvailability = async (doctorId, date) => {
+  const response = await api.get(`/appointments/doctor/${doctorId}/availability`, {
+    params: date ? { date_str: date } : {},
+  });
+  return response.data;
+};
+
 export const getMyAppointments = async () => {
   const response = await api.get('/appointments/my');
   return response.data;

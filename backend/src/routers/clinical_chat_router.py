@@ -182,10 +182,11 @@ def get_doctor_availability_endpoint(
     """
     Calculates actual appointment slot availability for a doctor on a specific date.
     """
-    from datetime import date as dt_date, datetime, timedelta
+    from datetime import datetime, timedelta
+    from src.config.scheduling import hospital_today
     from src.clinical_chat.clinical_actions import check_appointment_availability
 
-    target_date = dt_date.today() + timedelta(days=1)
+    target_date = hospital_today() + timedelta(days=1)
     if date_str:
         try:
             target_date = datetime.strptime(date_str, "%Y-%m-%d").date()

@@ -5,6 +5,7 @@ from typing import Dict, Any, List, Optional, Tuple
 from dataclasses import dataclass, field
 from datetime import datetime, date, timedelta
 from sqlalchemy.orm import Session
+from src.config.scheduling import hospital_today
 
 from src.models import (
     Appointment,
@@ -270,6 +271,36 @@ class ClinicalIntentService:
         expected = state.get("expected_reply_type")
         entity_ids = state.get("entity_ids", {})
 
+        if workflow_type == "RESCHEDULE_APPOINTMENT" and step == "AWAITING_SLOT":
+            date_match = re.search(r"\b\d{4}-\d{2}-\d{2}\b", raw_msg)
+            if date_match:
+                try:
+                    target_date = datetime.strptime(date_match.group(), "%Y-%m-%d").date()
+                except ValueError:
+                    target_date = None
+            elif "tomorrow" in msg_clean:
+                target_date = hospital_today() + timedelta(days=1)
+            elif "today" in msg_clean:
+                target_date = hospital_today()
+            else:
+                target_date = None
+            slot_match = re.search(r"\b(1[0-2]|0?[1-9])(?::([0-5][0-9]))?\s*(am|pm)\b",
+                                   raw_msg, re.IGNORECASE)
+            if target_date is None or slot_match is None:
+                return IntentResult(intent="RESCHEDULE_APPOINTMENT", confidence=0.9,
+                                    is_ambiguous=False,
+                                    response_text="Please give a valid date (YYYY-MM-DD, today, or tomorrow) and a 30-minute time slot.",
+                                    workflow_state=state)
+            slot = f"{slot_match.group(1).zfill(2)}:{slot_match.group(2) or '00'} {slot_match.group(3).upper()}"
+            result = reschedule_patient_appointment(db, patient_id, entity_ids.get("appointment_id"),
+                                                    target_date, slot)
+            if result.get("success"):
+                conversation.workflow_state = None
+            return IntentResult(intent="RESCHEDULE_APPOINTMENT", confidence=0.95,
+                                is_ambiguous=False, response_text=result.get("message", "Rescheduling failed."),
+                                workflow_state=None if result.get("success") else state,
+                                action_result=result)
+
         # --- A. CLARIFICATION WORKFLOW ---
         if workflow_type == "CLARIFICATION":
             choice = self._parse_numeric_or_text_choice(msg_clean, state.get("options", []))
@@ -340,13 +371,14 @@ class ClinicalIntentService:
                 if self._is_confirmation_yes(msg_clean):
                     app_id = entity_ids.get("appointment_id")
                     action_res = cancel_patient_appointment(db, patient_id, app_id)
-                    conversation.workflow_state = None
+                    if action_res.get("success"):
+                        conversation.workflow_state = None
                     return IntentResult(
                         intent="CANCEL_APPOINTMENT",
                         confidence=1.0,
                         is_ambiguous=False,
-                        response_text=action_res.get("message", "Appointment cancelled."),
-                        workflow_state=None,
+                        response_text=action_res.get("message", "Unable to cancel this appointment."),
+                        workflow_state=None if action_res.get("success") else state,
                         action_result=action_res
                     )
                 else:
@@ -367,18 +399,23 @@ class ClinicalIntentService:
                 if dept:
                     doctor = db.query(Doctor).filter(Doctor.department_id == dept.id, Doctor.status == "Active").order_by(Doctor.id.desc()).first()
                 if not doctor:
-                    doctor = db.query(Doctor).filter(Doctor.status == "Active").order_by(Doctor.id.desc()).first()
+                    return IntentResult(intent="BOOK_APPOINTMENT", confidence=0.9, is_ambiguous=False,
+                                        response_text="No active doctor is available in that department. Please choose another department.",
+                                        workflow_state=state)
 
-                doc_id = doctor.id if doctor else 1
+                doc_id = doctor.id
                 raw_name = doctor.user.full_name if doctor and doctor.user else "Specialist"
                 doc_name = raw_name if raw_name.startswith("Dr.") else f"Dr. {raw_name}"
                 dept_title = dept.name if dept else dept_name.title()
 
-                tomorrow = date.today() + timedelta(days=1)
-                avail_res = check_appointment_availability(db, doc_id, tomorrow) if doctor else {}
+                tomorrow = hospital_today() + timedelta(days=1)
+                avail_res = check_appointment_availability(db, doc_id, tomorrow)
                 slots = avail_res.get("available_slots", []) if avail_res.get("success") else []
                 if not slots:
-                    slots = ["Tomorrow at 10:00 AM", "Tomorrow at 11:30 AM", "Tomorrow at 02:00 PM"]
+                    conversation.workflow_state = None
+                    return IntentResult(intent="BOOK_APPOINTMENT", confidence=0.9, is_ambiguous=False,
+                                        response_text="No appointment slots are available for that doctor tomorrow. Please start a new booking request with another date or doctor.",
+                                        workflow_state=None)
 
                 slots_formatted = "\n".join([f"• {s}" for s in slots[:4]])
 
@@ -415,7 +452,14 @@ class ClinicalIntentService:
                 doctor_id = entity_ids.get("doctor_id")
                 doc_name = entity_ids.get("doctor_name", "your physician")
                 dept_title = entity_ids.get("department_name", "Specialty")
-                date_str = entity_ids.get("date", (date.today() + timedelta(days=1)).strftime("%Y-%m-%d"))
+                date_str = entity_ids.get("date")
+                reply_date = re.search(r"\b\d{4}-\d{2}-\d{2}\b", msg_clean)
+                if reply_date:
+                    date_str = reply_date.group()
+                elif re.search(r"\b\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b", msg_clean):
+                    return IntentResult(intent="BOOK_APPOINTMENT", confidence=0.9, is_ambiguous=False,
+                                        response_text="Please give the appointment date in YYYY-MM-DD format.",
+                                        workflow_state=state)
 
                 # Extract slot time
                 slot_match = re.search(r"(\b1[0-2]|\b0?[1-9])(?::([0-5][0-9]))?\s*(am|pm)\b", msg_clean, re.IGNORECASE)
@@ -425,12 +469,16 @@ class ClinicalIntentService:
                     ampm = slot_match.group(3).upper()
                     selected_slot = f"{hour}:{minute} {ampm}"
                 else:
-                    selected_slot = "10:00 AM"
+                    return IntentResult(intent="BOOK_APPOINTMENT", confidence=0.9, is_ambiguous=False,
+                                        response_text="Please select one of the displayed 30-minute appointment slots.",
+                                        workflow_state=state)
 
                 try:
                     app_date = datetime.strptime(date_str, "%Y-%m-%d").date()
                 except Exception:
-                    app_date = date.today() + timedelta(days=1)
+                    return IntentResult(intent="BOOK_APPOINTMENT", confidence=0.9, is_ambiguous=False,
+                                        response_text="The appointment date is invalid. Please restart booking with a valid date.",
+                                        workflow_state=state)
 
                 action_res = create_appointment_request(
                     db=db,
@@ -475,7 +523,9 @@ class ClinicalIntentService:
                     try:
                         app_date = datetime.strptime(date_str, "%Y-%m-%d").date()
                     except Exception:
-                        app_date = date.today() + timedelta(days=1)
+                        return IntentResult(intent="BOOK_APPOINTMENT", confidence=0.9, is_ambiguous=False,
+                                            response_text="The appointment date is invalid. Please restart booking with a valid date.",
+                                            workflow_state=state)
 
                     action_res = create_appointment_request(
                         db=db,
@@ -488,9 +538,9 @@ class ClinicalIntentService:
                     conversation.workflow_state = None
                     return IntentResult(
                         intent="BOOK_APPOINTMENT",
-                        confidence=1.0,
+                        confidence=1.0 if action_res.get("success") else 0.9,
                         is_ambiguous=False,
-                        response_text=action_res.get("message", "Appointment booked."),
+                        response_text=action_res.get("message", "Appointment request could not be completed."),
                         workflow_state=None,
                         action_result=action_res
                     )
@@ -890,19 +940,14 @@ class ClinicalIntentService:
         active_apps.sort(key=lambda x: x["id"], reverse=True)
         target_app = active_apps[0]
         cancel_res = cancel_patient_appointment(db, patient_id, target_app["id"])
-        if conversation:
+        if conversation and cancel_res.get("success"):
             conversation.workflow_state = None
-
-        reply = (
-            f"Your appointment with **{target_app['doctor_name']}** on "
-            f"**{target_app['appointment_date']}** at **{target_app['time_slot']}** has been successfully cancelled."
-        )
 
         return IntentResult(
             intent="CANCEL_APPOINTMENT",
             confidence=0.98,
             is_ambiguous=False,
-            response_text=reply,
+            response_text=cancel_res.get("message", "Unable to cancel this appointment."),
             workflow_state=None,
             action_result=cancel_res
         )
@@ -930,14 +975,14 @@ class ClinicalIntentService:
 
         active_apps.sort(key=lambda x: x["id"], reverse=True)
         target_app = active_apps[0]
-        tomorrow = date.today() + timedelta(days=1)
+        tomorrow = hospital_today() + timedelta(days=1)
         # Check actual availability for this doctor
         avail_res = check_appointment_availability(db, target_app["doctor_id"], tomorrow)
         slots = avail_res.get("available_slots", []) if avail_res.get("success") else []
 
         if not slots:
             # Check day after tomorrow
-            day_after = date.today() + timedelta(days=2)
+            day_after = hospital_today() + timedelta(days=2)
             avail_res = check_appointment_availability(db, target_app["doctor_id"], day_after)
             slots = avail_res.get("available_slots", [])
             target_date_str = day_after.strftime("%Y-%m-%d")
@@ -945,6 +990,16 @@ class ClinicalIntentService:
             target_date_str = tomorrow.strftime("%Y-%m-%d")
 
         slots_formatted = ", ".join(slots[:4]) if slots else "No slots available online"
+        wf_state = {
+            "workflow_type": "RESCHEDULE_APPOINTMENT",
+            "step": "AWAITING_SLOT",
+            "entity_ids": {"appointment_id": target_app["id"]},
+            "expected_reply_type": "DATE_SLOT",
+            "created_at": datetime.utcnow().isoformat(),
+            "expires_at": (datetime.utcnow() + timedelta(minutes=WORKFLOW_TIMEOUT_MINUTES)).isoformat(),
+        }
+        if conversation:
+            conversation.workflow_state = wf_state
         reply = (
             f"Your current appointment is with **{target_app['doctor_name']}** on "
             f"**{target_app['appointment_date']}** at **{target_app['time_slot']}**.\n\n"
@@ -957,6 +1012,7 @@ class ClinicalIntentService:
             confidence=0.95,
             is_ambiguous=False,
             response_text=reply,
+            workflow_state=wf_state,
             action_result=target_app
         )
 
@@ -975,11 +1031,24 @@ class ClinicalIntentService:
         # Check if doctor name and time slot are explicitly provided
         doc_name_match = re.search(r"\bdr\.?\s+([a-zA-Z]+)", msg, re.IGNORECASE)
         slot_match = re.search(r"(\b1[0-2]|\b0?[1-9])(?::([0-5][0-9]))?\s*(am|pm)\b", msg, re.IGNORECASE)
-        is_tomorrow = "tomorrow" in msg
-
-        target_date = date.today() + timedelta(days=1) if is_tomorrow else date.today() + timedelta(days=1)
+        explicit_date = re.search(r"\b\d{4}-\d{2}-\d{2}\b", msg)
+        if explicit_date:
+            try:
+                target_date = datetime.strptime(explicit_date.group(), "%Y-%m-%d").date()
+            except ValueError:
+                return IntentResult(intent="BOOK_APPOINTMENT", confidence=0.9, is_ambiguous=False,
+                                    response_text="Please provide a valid appointment date in YYYY-MM-DD format.")
+        elif "today" in msg:
+            target_date = hospital_today()
+        elif "tomorrow" in msg:
+            target_date = hospital_today() + timedelta(days=1)
+        else:
+            target_date = None
 
         if doc_name_match:
+            if target_date is None:
+                return IntentResult(intent="BOOK_APPOINTMENT", confidence=0.9, is_ambiguous=False,
+                                    response_text="Please include an appointment date (YYYY-MM-DD, today, or tomorrow).")
             doc_surname = doc_name_match.group(1).lower()
             doctors = db.query(Doctor).join(User, Doctor.user_id == User.id).filter(
                 User.full_name.ilike(f"%{doc_surname}%"),
@@ -1108,7 +1177,7 @@ class ClinicalIntentService:
         Handles DOCTOR_AVAILABILITY intent (e.g. "Find a cardiologist tomorrow").
         Checks actual doctor availability and offers booking options.
         """
-        target_date = date.today() + timedelta(days=1) if "tomorrow" in msg else date.today() + timedelta(days=1)
+        target_date = hospital_today() + timedelta(days=1) if "tomorrow" in msg else hospital_today() + timedelta(days=1)
 
         # Check department mention
         dept_match = self._extract_department(msg)
@@ -1242,8 +1311,6 @@ class ClinicalIntentService:
             doc_name = doctors[0]["name"] if doctors else None
             doc_info = f" (Specialist: {doc_name})" if doc_name else ""
 
-            slots = ["Tomorrow at 10:00 AM", "Tomorrow at 02:00 PM"]
-            slots_str = "\n".join([f"• {s}" for s in slots])
             return IntentResult(
                 intent="DEPARTMENT_INFORMATION",
                 confidence=0.98,
@@ -1251,8 +1318,7 @@ class ClinicalIntentService:
                 response_text=(
                     f"🏥 **{dept_title} Department**{doc_info}\n"
                     f"Our {dept_title} specialists provide comprehensive clinical care.\n\n"
-                    f"**Available slots:**\n{slots_str}\n\n"
-                    "Would you like to schedule an appointment with this department?"
+                    "Ask for a doctor and date to check live appointment availability."
                 ),
                 action_result=dept_res
             )

@@ -5,6 +5,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc, func
 from fastapi import HTTPException
 from src.encounter_service import refuse_linked_appointment_change
+from src.config.scheduling import hospital_today, hospital_zone
+from src.appointment_service import (
+    APPOINTMENT_TRANSITIONS, SchedulingError, availability as appointment_availability,
+    book as book_slot, reschedule as reschedule_slot,
+)
 
 from src.models import (
     User, Doctor, Department, Appointment,
@@ -15,50 +20,6 @@ from src.models import (
 from src.clinical_chat.audit_service import audit_service
 
 logger = logging.getLogger(__name__)
-
-STANDARD_HOURLY_SLOTS = ["09:00 AM", "10:00 AM", "11:00 AM", "02:00 PM", "03:00 PM", "04:00 PM"]
-
-DAY_NAME_MAP = {
-    0: "Monday", 1: "Tuesday", 2: "Wednesday", 3: "Thursday",
-    4: "Friday", 5: "Saturday", 6: "Sunday"
-}
-DAY_SHORT_MAP = {
-    0: "Mon", 1: "Tue", 2: "Wed", 3: "Thu",
-    4: "Fri", 5: "Sat", 6: "Sun"
-}
-
-
-def _doctor_works_on_date(doctor: Doctor, target_date: date) -> bool:
-    """
-    Checks if doctor is active and works on target_date based on doctor.availability JSON.
-    Default if no availability defined is Monday to Friday.
-    """
-    if doctor.status != "Active":
-        return False
-
-    avail = doctor.availability or {}
-    weekday = target_date.weekday() # 0 = Monday, 6 = Sunday
-
-    # If availability has explicit days
-    days_val = avail.get("days")
-    if isinstance(days_val, list):
-        target_name = DAY_NAME_MAP.get(weekday, "").lower()
-        target_short = DAY_SHORT_MAP.get(weekday, "").lower()
-        return any(d.lower() in [target_name, target_short] for d in days_val)
-    elif isinstance(days_val, str):
-        days_str = days_val.lower()
-        if "mon" in days_str and "fri" in days_str:
-            return weekday < 5 # Monday-Friday
-        if "mon" in days_str and "sat" in days_str:
-            return weekday < 6 # Monday-Saturday
-        if "all" in days_str or "everyday" in days_str or "7 days" in days_str:
-            return True
-        target_short = DAY_SHORT_MAP.get(weekday, "").lower()
-        return target_short in days_str
-
-    # Default to Monday through Friday
-    return weekday < 5
-
 
 def list_patient_reports(db: Session, patient_id: int) -> Dict[str, Any]:
     """
@@ -106,13 +67,9 @@ def list_patient_reports(db: Session, patient_id: int) -> Dict[str, Any]:
             "reports": formatted_reports,
             "count": len(formatted_reports)
         }
-    except Exception as e:
-        logger.error(f"Error listing reports for patient {patient_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "DATABASE_ERROR",
-            "message": "Unable to retrieve patient reports at this time."
-        }
+    except Exception:
+        logger.exception("Error listing reports for patient %s", patient_id)
+        raise
 
 
 def get_patient_report(db: Session, patient_id: int, report_id: int) -> Dict[str, Any]:
@@ -166,13 +123,9 @@ def get_patient_report(db: Session, patient_id: int, report_id: int) -> Dict[str
                 "reviewed_at": review.reviewed_at.strftime("%Y-%m-%d %H:%M") if review and review.reviewed_at else None
             }
         }
-    except Exception as e:
-        logger.error(f"Error fetching report {report_id} for patient {patient_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "DATABASE_ERROR",
-            "message": "Unable to fetch report details."
-        }
+    except Exception:
+        logger.exception("Error fetching report %s for patient %s", report_id, patient_id)
+        raise
 
 
 def get_latest_patient_report(db: Session, patient_id: int) -> Dict[str, Any]:
@@ -221,13 +174,9 @@ def get_latest_patient_report(db: Session, patient_id: int) -> Dict[str, Any]:
             "report": None,
             "message": "No medical reports found on file for your account."
         }
-    except Exception as e:
-        logger.error(f"Error getting latest report for patient {patient_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "DATABASE_ERROR",
-            "message": "Unable to locate recent medical reports."
-        }
+    except Exception:
+        logger.exception("Error getting latest report for patient %s", patient_id)
+        raise
 
 
 def create_report_review_request(
@@ -332,8 +281,7 @@ def create_report_review_request(
             type="REPORT"
         )
         db.add(notif)
-        db.commit()
-        db.refresh(new_req)
+        db.flush()
 
         doc_name = f"Dr. {doctor.user.full_name}" if doctor.user else "your physician"
         return {
@@ -346,14 +294,9 @@ def create_report_review_request(
             "status": "PENDING",
             "message": f"Report '{report.report_title}' has been successfully submitted to {doc_name} for clinical review."
         }
-    except Exception as e:
-        db.rollback()
-        logger.error(f"Error submitting report {report_id} for review: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "SUBMISSION_FAILED",
-            "message": "We encountered an error submitting your report for review. Please try again."
-        }
+    except Exception:
+        logger.exception("Error submitting report %s for review", report_id)
+        raise
 
 
 def list_patient_appointments(db: Session, patient_id: int) -> Dict[str, Any]:
@@ -385,7 +328,7 @@ def list_patient_appointments(db: Session, patient_id: int) -> Dict[str, Any]:
                 "time_slot": app.time_slot,
                 "status": app.status,
                 "reason": app.reason,
-                "is_upcoming": app.status in ["REQUESTED", "CONFIRMED"] and app.appointment_date.date() >= date.today()
+                "is_upcoming": app.status in ["REQUESTED", "CONFIRMED"] and app.appointment_date.date() >= hospital_today()
             })
 
         return {
@@ -393,103 +336,30 @@ def list_patient_appointments(db: Session, patient_id: int) -> Dict[str, Any]:
             "appointments": results,
             "count": len(results)
         }
-    except Exception as e:
-        logger.error(f"Error listing appointments for patient {patient_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "DATABASE_ERROR",
-            "message": "Unable to retrieve your appointments at this time."
-        }
+    except Exception:
+        logger.exception("Error listing appointments for patient %s", patient_id)
+        raise
 
 
 def check_appointment_availability(
     db: Session,
     doctor_id: int,
-    target_date: date
+    target_date: date,
+    *,
+    hospital_timezone: str | None = None,
 ) -> Dict[str, Any]:
-    """
-    Calculates actual appointment slot availability for a specific doctor on target_date.
-    Checks:
-    - Doctor exists and is Active
-    - Day of week matches doctor.availability
-    - Queries real booked appointments on target_date (REQUESTED or CONFIRMED)
-    - Removes booked slots from standard available slots
-    """
+    """Return live availability using the shared canonical scheduling rules."""
+    timezone_name = hospital_zone(hospital_timezone).key
+    hospital_date = hospital_today(hospital_timezone).isoformat()
     try:
-        doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
-        if not doctor:
-            return {
-                "success": False,
-                "error": "DOCTOR_NOT_FOUND",
-                "message": "Doctor not found."
-            }
-
-        doc_name = f"Dr. {doctor.user.full_name}" if doctor.user else "Doctor"
-
-        if doctor.status != "Active":
-            return {
-                "success": True,
-                "doctor_id": doctor.id,
-                "doctor_name": doc_name,
-                "date": target_date.strftime("%Y-%m-%d"),
-                "is_working_day": False,
-                "available_slots": [],
-                "message": f"{doc_name} is currently not taking appointments (status: {doctor.status})."
-            }
-
-        # Check if doctor works on this date
-        if not _doctor_works_on_date(doctor, target_date):
-            weekday_name = DAY_NAME_MAP.get(target_date.weekday(), "")
-            return {
-                "success": True,
-                "doctor_id": doctor.id,
-                "doctor_name": doc_name,
-                "date": target_date.strftime("%Y-%m-%d"),
-                "is_working_day": False,
-                "available_slots": [],
-                "message": f"{doc_name} does not have clinic hours on {weekday_name}s."
-            }
-
-        # Candidate slots for the doctor
-        avail = doctor.availability or {}
-        custom_slots = avail.get("slots")
-        candidate_slots = custom_slots if isinstance(custom_slots, list) and custom_slots else list(STANDARD_HOURLY_SLOTS)
-
-        # Query booked appointments on this target_date for this doctor
-        start_of_day = datetime(target_date.year, target_date.month, target_date.day, 0, 0, 0)
-        end_of_day = datetime(target_date.year, target_date.month, target_date.day, 23, 59, 59)
-
-        booked_appointments = (
-            db.query(Appointment.time_slot)
-            .filter(
-                Appointment.doctor_id == doctor.id,
-                Appointment.appointment_date >= start_of_day,
-                Appointment.appointment_date <= end_of_day,
-                Appointment.status.in_(["REQUESTED", "CONFIRMED"])
-            )
-            .all()
-        )
-        booked_slots = {b[0].strip().upper() for b in booked_appointments if b[0]}
-
-        available_slots = [s for s in candidate_slots if s.strip().upper() not in booked_slots]
-
-        return {
-            "success": True,
-            "doctor_id": doctor.id,
-            "doctor_name": doc_name,
-            "date": target_date.strftime("%Y-%m-%d"),
-            "is_working_day": True,
-            "available_slots": available_slots,
-            "booked_slots_count": len(booked_slots),
-            "message": f"Found {len(available_slots)} available slots for {doc_name} on {target_date.strftime('%Y-%m-%d')}."
-        }
-    except Exception as e:
-        logger.error(f"Error checking availability for doctor {doctor_id} on {target_date}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "SERVICE_FAILURE",
-            "message": "Appointment availability service is currently unavailable. Please try again."
-        }
+        return appointment_availability(db, doctor_id, target_date,
+                                        hospital_timezone=hospital_timezone)
+    except SchedulingError as exc:
+        return {"success": False, "timezone": timezone_name, "hospital_date": hospital_date,
+                "error": exc.code, "message": exc.message}
+    except Exception:
+        logger.exception("Appointment availability failed for doctor %s", doctor_id)
+        raise
 
 
 def create_appointment_request(
@@ -504,81 +374,27 @@ def create_appointment_request(
     Creates an appointment request for the authenticated patient after verifying real slot availability.
     """
     try:
-        # 1. Verify doctor
-        doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
-        if not doctor or doctor.status != "Active":
-            return {
-                "success": False,
-                "error": "DOCTOR_UNAVAILABLE",
-                "message": "The selected doctor is currently unavailable."
-            }
-
-        # 2. Check slot availability
-        avail_res = check_appointment_availability(db, doctor_id, appointment_date)
-        if not avail_res.get("success"):
-            return {
-                "success": False,
-                "error": "AVAILABILITY_CHECK_FAILED",
-                "message": avail_res.get("message", "Unable to verify slot availability.")
-            }
-
-        available_slots = avail_res.get("available_slots", [])
-        clean_slot = time_slot.strip().upper()
-        matching_slot = next((s for s in available_slots if s.strip().upper() == clean_slot), None)
-
-        if not matching_slot:
-            return {
-                "success": False,
-                "error": "SLOT_UNAVAILABLE",
-                "message": f"The slot '{time_slot}' on {appointment_date.strftime('%Y-%m-%d')} is no longer available. Available slots: {', '.join(available_slots) if available_slots else 'None'}."
-            }
-
-        # 3. Create appointment
-        dt = datetime(appointment_date.year, appointment_date.month, appointment_date.day, 9, 0, 0)
-        new_app = Appointment(
-            patient_id=patient_id,
-            doctor_id=doctor.id,
-            department_id=doctor.department_id,
-            appointment_date=dt,
-            time_slot=matching_slot,
-            reason=reason or "Consultation booked via HealthBot",
-            status="REQUESTED"
-        )
-        db.add(new_app)
-
-        # 4. Notify doctor
-        patient = db.query(User).filter(User.id == patient_id).first()
-        patient_name = patient.full_name if patient else "A patient"
-        doc_name = f"Dr. {doctor.user.full_name}" if doctor.user else "Physician"
-
-        notif = Notification(
-            user_id=doctor.user_id,
-            title="New Appointment Request",
-            message=f"{patient_name} requested an appointment on {appointment_date.strftime('%Y-%m-%d')} at {matching_slot}.",
-            type="APPOINTMENT"
-        )
-        db.add(notif)
-        db.commit()
-        db.refresh(new_app)
+        new_app = book_slot(db, patient_id=patient_id, doctor_id=doctor_id,
+                            target_date=appointment_date, slot=time_slot,
+                            reason=reason or "Consultation booked via HealthBot")
+        doctor = new_app.doctor
+        doc_name = f"Dr. {doctor.user.full_name}" if doctor and doctor.user else "Physician"
 
         return {
             "success": True,
             "appointment_id": new_app.id,
             "doctor_id": doctor.id,
             "doctor_name": doc_name,
-            "date": appointment_date.strftime("%Y-%m-%d"),
-            "time_slot": matching_slot,
+            "date": new_app.appointment_date.date().isoformat(),
+            "time_slot": new_app.time_slot,
             "status": "REQUESTED",
-            "message": f"Appointment request successfully created with {doc_name} for {appointment_date.strftime('%Y-%m-%d')} at {matching_slot}."
+            "message": f"Appointment request successfully created with {doc_name} for {new_app.appointment_date.date().isoformat()} at {new_app.time_slot}."
         }
-    except Exception as e:
-        db.rollback()
-        logger.error(f"Error booking appointment for patient {patient_id} with doctor {doctor_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "BOOKING_FAILED",
-            "message": "Appointment booking service failed. Your appointment could not be scheduled."
-        }
+    except SchedulingError as exc:
+        return {"success": False, "error": exc.code, "message": exc.message}
+    except Exception:
+        logger.exception("Error booking appointment for patient %s with doctor %s", patient_id, doctor_id)
+        raise
 
 
 def cancel_patient_appointment(
@@ -607,19 +423,11 @@ def cancel_patient_appointment(
                 "message": "You are not authorized to cancel this appointment."
             }
 
-        if app.status == "CANCELLED":
-            return {
-                "success": True,
-                "already_cancelled": True,
-                "appointment_id": app.id,
-                "message": f"Appointment #{app.id} is already cancelled."
-            }
-
-        if app.status in ["COMPLETED", "REJECTED"]:
+        if "CANCELLED" not in APPOINTMENT_TRANSITIONS.get(app.status, set()):
             return {
                 "success": False,
                 "error": "INVALID_STATE",
-                "message": f"Cannot cancel an appointment that is already {app.status.lower()}."
+                "message": "This appointment cannot be cancelled from its current status."
             }
 
         refuse_linked_appointment_change(db, app.id)
@@ -638,7 +446,6 @@ def cancel_patient_appointment(
             )
             db.add(notif)
 
-        db.commit()
         return {
             "success": True,
             "appointment_id": app.id,
@@ -646,16 +453,12 @@ def cancel_patient_appointment(
             "message": f"Your appointment #{app.id} on {app.appointment_date.strftime('%Y-%m-%d')} at {app.time_slot} has been successfully cancelled."
         }
     except HTTPException as exc:
-        db.rollback()
+        if exc.status_code != 409:
+            raise
         return {"success": False, "error": "VISIT_WORKFLOW_REQUIRED", "message": exc.detail}
-    except Exception as e:
-        db.rollback()
-        logger.error(f"Error cancelling appointment {appointment_id} for patient {patient_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "CANCELLATION_FAILED",
-            "message": "Unable to cancel the appointment at this time. Please try again."
-        }
+    except Exception:
+        logger.exception("Error cancelling appointment %s for patient %s", appointment_id, patient_id)
+        raise
 
 
 def reschedule_patient_appointment(
@@ -667,92 +470,29 @@ def reschedule_patient_appointment(
 ) -> Dict[str, Any]:
     """
     Reschedules an existing appointment owned by the authenticated patient.
-    Verifies ownership, status, and new slot availability before committing.
+    The clinical-chat request commits the shared session after this action.
     """
     try:
-        app = db.query(Appointment).filter(Appointment.id == appointment_id).with_for_update().populate_existing().first()
-        if not app:
-            return {
-                "success": False,
-                "error": "NOT_FOUND",
-                "message": f"Appointment #{appointment_id} not found."
-            }
-
-        if app.patient_id != patient_id:
-            return {
-                "success": False,
-                "error": "NOT_AUTHORIZED",
-                "message": "You are not authorized to reschedule this appointment."
-            }
-
-        if app.status in ["CANCELLED", "COMPLETED", "REJECTED"]:
-            return {
-                "success": False,
-                "error": "INVALID_STATE",
-                "message": f"Cannot reschedule an appointment that is {app.status.lower()}."
-            }
-
-        refuse_linked_appointment_change(db, app.id)
-        # Check new slot availability
-        avail_res = check_appointment_availability(db, app.doctor_id, new_date)
-        if not avail_res.get("success"):
-            return {
-                "success": False,
-                "error": "AVAILABILITY_CHECK_FAILED",
-                "message": "Could not verify availability for the requested new date."
-            }
-
-        available_slots = avail_res.get("available_slots", [])
-        clean_slot = new_slot.strip().upper()
-        matching_slot = next((s for s in available_slots if s.strip().upper() == clean_slot), None)
-
-        if not matching_slot:
-            return {
-                "success": False,
-                "error": "SLOT_UNAVAILABLE",
-                "message": f"Slot '{new_slot}' is not available on {new_date.strftime('%Y-%m-%d')}."
-            }
-
-        old_date_str = app.appointment_date.strftime("%Y-%m-%d")
-        old_slot_str = app.time_slot
-
-        app.appointment_date = datetime(new_date.year, new_date.month, new_date.day, 9, 0, 0)
-        app.time_slot = matching_slot
-        app.status = "REQUESTED"
-
-        doc = db.query(Doctor).filter(Doctor.id == app.doctor_id).first()
-        if doc and doc.user_id:
-            patient = db.query(User).filter(User.id == patient_id).first()
-            patient_name = patient.full_name if patient else "A patient"
-            notif = Notification(
-                user_id=doc.user_id,
-                title="Appointment Rescheduled",
-                message=f"{patient_name} rescheduled their appointment from {old_date_str} ({old_slot_str}) to {new_date.strftime('%Y-%m-%d')} ({matching_slot}).",
-                type="APPOINTMENT"
-            )
-            db.add(notif)
-
-        db.commit()
-        doc_name = f"Dr. {doc.user.full_name}" if doc and doc.user else "Physician"
+        app = reschedule_slot(db, patient_id=patient_id, appointment_id=appointment_id,
+                              target_date=new_date, slot=new_slot)
+        doc_name = f"Dr. {app.doctor.user.full_name}" if app.doctor and app.doctor.user else "Physician"
         return {
             "success": True,
             "appointment_id": app.id,
             "doctor_name": doc_name,
-            "new_date": new_date.strftime("%Y-%m-%d"),
-            "new_time_slot": matching_slot,
-            "message": f"Appointment #{app.id} successfully rescheduled to {new_date.strftime('%Y-%m-%d')} at {matching_slot} with {doc_name}."
+            "new_date": app.appointment_date.date().isoformat(),
+            "new_time_slot": app.time_slot,
+            "message": f"Appointment #{app.id} successfully rescheduled to {app.appointment_date.date().isoformat()} at {app.time_slot} with {doc_name}."
         }
+    except SchedulingError as exc:
+        return {"success": False, "error": exc.code, "message": exc.message}
     except HTTPException as exc:
-        db.rollback()
+        if exc.status_code != 409:
+            raise
         return {"success": False, "error": "VISIT_WORKFLOW_REQUIRED", "message": exc.detail}
-    except Exception as e:
-        db.rollback()
-        logger.error(f"Error rescheduling appointment {appointment_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "RESCHEDULE_FAILED",
-            "message": "Appointment rescheduling failed. Please try again."
-        }
+    except Exception:
+        logger.exception("Error rescheduling appointment %s", appointment_id)
+        raise
 
 
 def get_doctor_and_department_info(
@@ -822,13 +562,9 @@ def get_doctor_and_department_info(
             "doctors": doc_results,
             "count": len(doc_results)
         }
-    except Exception as e:
-        logger.error(f"Error querying doctors/departments: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "QUERY_ERROR",
-            "message": "Unable to retrieve doctor or department information."
-        }
+    except Exception:
+        logger.exception("Error querying doctors/departments")
+        raise
 
 
 def get_patient_doctor_relationship(db: Session, patient_id: int) -> Dict[str, Any]:
@@ -920,10 +656,6 @@ def get_patient_doctor_relationship(db: Session, patient_id: int) -> Dict[str, A
             "doctor": None,
             "message": "You currently do not have an assigned primary physician on file."
         }
-    except Exception as e:
-        logger.error(f"Error determining doctor relationship for patient {patient_id}: {e}", exc_info=True)
-        return {
-            "success": False,
-            "error": "LOOKUP_FAILED",
-            "message": "Unable to check assigned physician records."
-        }
+    except Exception:
+        logger.exception("Error determining doctor relationship for patient %s", patient_id)
+        raise

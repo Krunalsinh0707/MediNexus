@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useLocation } from 'react-router-dom';
 import { Calendar, Clock, User, Hospital, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
-import { getDepartments, getDepartmentDoctors, bookAppointment, getMyAppointments } from '../../services/hospitalService';
+import { getDepartments, getDepartmentDoctors, bookAppointment, getMyAppointments, getAppointmentAvailability } from '../../services/hospitalService';
 
 const Appointments = () => {
   const location = useLocation();
@@ -17,13 +17,38 @@ const Appointments = () => {
   const [selectedDept, setSelectedDept] = useState('');
   const [selectedDoc, setSelectedDoc] = useState('');
   const [appDate, setAppDate] = useState('');
-  const [timeSlot, setTimeSlot] = useState('09:00 AM');
+  const [timeSlot, setTimeSlot] = useState('');
+  const [availability, setAvailability] = useState(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState('');
   const [reason, setReason] = useState('');
   const [message, setMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Get today's date in YYYY-MM-DD for min date attribute
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = availability?.hospital_date;
+
+  useEffect(() => {
+    if (!selectedDoc) {
+      setAvailability(null);
+      setTimeSlot('');
+      return;
+    }
+    let cancelled = false;
+    setAvailabilityLoading(true);
+    setAvailabilityError('');
+    setAvailability(null);
+    setTimeSlot('');
+    getAppointmentAvailability(selectedDoc, appDate || undefined)
+      .then((result) => {
+        if (!cancelled) {
+          if (!result.success) throw new Error(result.message || 'Availability is unavailable.');
+          setAvailability(result);
+        }
+      })
+      .catch(() => { if (!cancelled) setAvailabilityError('Could not load live appointment availability.'); })
+      .finally(() => { if (!cancelled) setAvailabilityLoading(false); });
+    return () => { cancelled = true; };
+  }, [selectedDoc, appDate]);
 
   useEffect(() => {
     fetchInitialData();
@@ -106,7 +131,7 @@ const Appointments = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedDoc || !appDate) return;
+    if (!selectedDoc || !appDate || !availability?.available_slots?.includes(timeSlot)) return;
 
     setSubmitting(true);
     setMessage('');
@@ -126,6 +151,7 @@ const Appointments = () => {
       setSelectedDoc('');
       setDoctors([]);
       setAppDate('');
+      setTimeSlot('');
       setReason('');
       
       // Refresh appointment history list
@@ -135,6 +161,12 @@ const Appointments = () => {
       console.error('Appointment booking error:', err);
       const detail = err.response?.data?.detail || 'Failed to book appointment. Please try again.';
       setErrorMessage(detail);
+      getAppointmentAvailability(selectedDoc, appDate)
+        .then((result) => {
+          if (result.success) { setAvailability(result); setTimeSlot(''); setAvailabilityError(''); }
+          else setAvailabilityError('Could not refresh availability.');
+        })
+        .catch(() => setAvailabilityError('Could not refresh availability.'));
     } finally {
       setSubmitting(false);
     }
@@ -255,13 +287,18 @@ const Appointments = () => {
               <select
                 value={timeSlot}
                 onChange={(e) => setTimeSlot(e.target.value)}
+                disabled={!appDate || availabilityLoading || !availability || !!availabilityError}
                 className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-[#0F9D8A]"
               >
-                <option value="09:00 AM">09:00 AM - Morning</option>
-                <option value="10:30 AM">10:30 AM - Morning</option>
-                <option value="02:00 PM">02:00 PM - Afternoon</option>
-                <option value="04:30 PM">04:30 PM - Evening</option>
+                <option value="">{availabilityLoading ? 'Loading slots...' : 'Choose an available slot'}</option>
+                {(availability?.slots || []).map((slot) => (
+                  <option key={slot} value={slot} disabled={!availability?.available_slots?.includes(slot)}>
+                    {slot}{availability?.available_slots?.includes(slot) ? '' : ' — unavailable'}
+                  </option>
+                ))}
               </select>
+              {availability?.timezone && <p className="mt-1 text-xs text-slate-500">Times shown in {availability.timezone}</p>}
+              {availabilityError && <p className="mt-1 text-xs text-rose-600">{availabilityError}</p>}
             </div>
 
             {/* REASON FOR VISIT */}
@@ -278,7 +315,7 @@ const Appointments = () => {
 
             <button
               type="submit"
-              disabled={submitting || !selectedDoc || !appDate}
+              disabled={submitting || !selectedDoc || !appDate || !availability?.available_slots?.includes(timeSlot)}
               className="w-full py-3.5 bg-[#0F9D8A] hover:bg-teal-700 disabled:opacity-50 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md shadow-teal-600/20 flex items-center justify-center gap-2"
             >
               {submitting ? 'Requesting Appointment...' : 'Request Appointment'}

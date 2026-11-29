@@ -2,22 +2,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import List, Optional
-from datetime import datetime
 
 from src.database import get_db
 from src.models import Appointment, Doctor, Department, User, Notification, AuditLog
 from src.auth import get_current_user
 from src.security.rate_limiter import rate_limit
 from src.encounter_service import refuse_linked_appointment_change
+from src.config.scheduling import hospital_today
+from src.appointment_service import APPOINTMENT_TRANSITIONS, SchedulingError, book
 
 router = APIRouter(prefix="/appointments", tags=["Appointments"])
 
 ALLOWED_APPOINTMENT_STATUSES = {"REQUESTED", "CONFIRMED", "REJECTED", "CANCELLED", "COMPLETED", "NO_SHOW"}
-APPOINTMENT_TRANSITIONS = {
-    "REQUESTED": {"CONFIRMED", "REJECTED", "CANCELLED"},
-    "CONFIRMED": {"CANCELLED", "COMPLETED", "NO_SHOW"},
-}
-
 class AppointmentCreate(BaseModel):
     doctor_id: int
     department_id: Optional[int] = None
@@ -36,48 +32,19 @@ def book_appointment(
     current_user=Depends(get_current_user),
     _limiter: None = Depends(rate_limit(max_requests=15, window_seconds=60, prefix="book_app"))
 ):
-    doctor = db.query(Doctor).filter(Doctor.id == data.doctor_id).first()
-    if not doctor:
-        raise HTTPException(status_code=404, detail="Doctor not found")
-
-    if data.department_id:
-        dept = db.query(Department).filter(Department.id == data.department_id).first()
-        if not dept:
-            raise HTTPException(status_code=404, detail="Department not found")
-        if doctor.department_id != data.department_id:
-            raise HTTPException(status_code=400, detail="Doctor does not belong to the selected department")
-
     try:
-        if "T" in data.appointment_date or " " in data.appointment_date:
-            app_date = datetime.fromisoformat(data.appointment_date.replace("Z", "+00:00"))
-        else:
-            app_date = datetime.strptime(data.appointment_date, "%Y-%m-%d")
+        new_app = book(db, patient_id=current_user.user_id, doctor_id=data.doctor_id,
+                       department_id=data.department_id, target_date=data.appointment_date,
+                       slot=data.time_slot, reason=data.reason)
+        appointment_id = new_app.id
+        db.commit()
+        return {"message": "Appointment requested successfully", "appointment_id": appointment_id}
+    except SchedulingError as exc:
+        db.rollback()
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
     except Exception:
-        app_date = datetime.now()
-
-    new_app = Appointment(
-        patient_id=current_user.user_id,
-        doctor_id=data.doctor_id,
-        department_id=data.department_id or doctor.department_id,
-        appointment_date=app_date,
-        time_slot=data.time_slot,
-        reason=data.reason,
-        status="REQUESTED"
-    )
-    db.add(new_app)
-    
-    # Send notification to Doctor
-    notif = Notification(
-        user_id=doctor.user_id,
-        title="New Appointment Request",
-        message=f"New appointment request from patient for {data.time_slot}.",
-        type="APPOINTMENT"
-    )
-    db.add(notif)
-
-    db.commit()
-    db.refresh(new_app)
-    return {"message": "Appointment requested successfully", "appointment_id": new_app.id}
+        db.rollback()
+        raise
 
 @router.get("/my")
 def get_patient_appointments(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
@@ -135,10 +102,10 @@ def get_appointment_availability(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user)
 ):
-    from datetime import date as dt_date, datetime as dt_datetime, timedelta
+    from datetime import datetime as dt_datetime, timedelta
     from src.clinical_chat.clinical_actions import check_appointment_availability
 
-    target_date = dt_date.today() + timedelta(days=1)
+    target_date = hospital_today() + timedelta(days=1)
     if date_str:
         try:
             target_date = dt_datetime.strptime(date_str, "%Y-%m-%d").date()

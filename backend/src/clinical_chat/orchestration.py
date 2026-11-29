@@ -32,6 +32,20 @@ class ClinicalChatOrchestrator:
         title: Optional[str] = None,
         initial_message: Optional[str] = None
     ) -> ClinicalConversation:
+        """Own creation and an optional first message in one transaction."""
+        try:
+            return self._create_conversation(db, patient_id, title, initial_message)
+        except Exception:
+            db.rollback()
+            raise
+
+    def _create_conversation(
+        self,
+        db: Session,
+        patient_id: int,
+        title: Optional[str] = None,
+        initial_message: Optional[str] = None
+    ) -> ClinicalConversation:
         """
         Creates a new clinical consultation thread for an authenticated patient.
         """
@@ -56,7 +70,7 @@ class ClinicalChatOrchestrator:
         )
 
         if initial_message and initial_message.strip():
-            self.process_patient_message(
+            self._process_patient_message(
                 db=db,
                 conversation=conv,
                 patient_id=patient_id,
@@ -82,6 +96,22 @@ class ClinicalChatOrchestrator:
         patient_id: int,
         message_text: str
     ) -> Dict[str, Any]:
+        """Own the complete message, action, audit, notification and reply transaction."""
+        try:
+            result = self._process_patient_message(db, conversation, patient_id, message_text)
+            db.commit()
+            return result
+        except Exception:
+            db.rollback()
+            raise
+
+    def _process_patient_message(
+        self,
+        db: Session,
+        conversation: ClinicalConversation,
+        patient_id: int,
+        message_text: str
+    ) -> Dict[str, Any]:
         """
         Processes an incoming patient message with deterministic safety classification and routing.
         """
@@ -91,7 +121,7 @@ class ClinicalChatOrchestrator:
                 detail="Message length exceeds maximum allowable limit of 4000 characters."
             )
 
-        # 1. Persist the patient message immediately
+        # 1. Flush the patient message within the request transaction
         patient_msg = ClinicalMessage(
             conversation_id=conversation.id,
             sender_type="patient",
@@ -259,10 +289,9 @@ class ClinicalChatOrchestrator:
                     rag_chunks=None,
                     emergency_notice=emergency_notice
                 )
-        except Exception as e:
-            logger.error(f"[ERROR] Chatbot backend error processing message: {e}", exc_info=True)
-            print(f"[ERROR] Chatbot processing exception: {e}")
-            assistant_text = "I'm having trouble processing that request right now. Please try again."
+        except Exception:
+            logger.exception("Chatbot backend error processing message")
+            raise
 
         if not assistant_text:
             assistant_text = "I'm having trouble processing that request right now. Please try again."
@@ -275,8 +304,7 @@ class ClinicalChatOrchestrator:
         )
         db.add(assistant_msg)
         conversation.updated_at = datetime.utcnow()
-        db.commit()
-        db.refresh(conversation)
+        db.flush()
 
         return {
             "conversation_id": conversation.id,
