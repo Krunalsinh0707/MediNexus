@@ -86,6 +86,22 @@ class Appointment(Base):
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
+    __table_args__ = (
+        CheckConstraint(
+            "status IS NOT NULL AND "
+            "status IN ('REQUESTED', 'CONFIRMED', 'REJECTED', 'CANCELLED', 'COMPLETED', 'NO_SHOW') "
+            "AND (status NOT IN ('REQUESTED', 'CONFIRMED') OR ("
+            "time_slot IS NOT NULL AND appointment_date IS NOT NULL "
+            "AND EXTRACT(HOUR FROM appointment_date) BETWEEN 9 AND 16 "
+            "AND EXTRACT(MINUTE FROM appointment_date) IN (0, 30) "
+            "AND EXTRACT(SECOND FROM appointment_date) = 0 "
+            "AND time_slot = to_char(appointment_date, 'HH12:MI AM')))",
+            name="ck_appointments_active_canonical_slot",
+        ),
+        Index("uq_appointments_active_doctor_start", "doctor_id", "appointment_date",
+              unique=True, postgresql_where=text("status IN ('REQUESTED', 'CONFIRMED')")),
+    )
+
     doctor = relationship("Doctor", back_populates="appointments")
 
 class MedicalReport(Base):

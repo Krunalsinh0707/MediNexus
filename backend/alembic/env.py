@@ -4,12 +4,14 @@ from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 
 from alembic import context
+from dotenv import load_dotenv
 import os
 import sys
 
 # Add the project root directory to python path
 root_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(root_path)
+load_dotenv(os.path.join(root_path, ".env"), override=False)
 
 from src.schema_registry import current_metadata, validated_module_ddl
 from src.database import get_sqlalchemy_engine
