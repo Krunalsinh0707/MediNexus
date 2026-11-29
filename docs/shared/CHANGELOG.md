@@ -4,6 +4,18 @@ Purpose: concise chronological record of agent-coordinated changes. Owner: ChatG
 
 Entries are newest first. For each future entry record date, task ID, agent, summary, affected files, API changes, database changes, exact test run ID/result, limits, related ADR and remaining issue IDs. Do not infer deployment from a source change.
 
+## 2026-11-29 — DB-002 native preparation
+
+- **Change:** Switched preferred disposable target to a separate PostgreSQL 18.6 cluster for limited-RAM operation; adapted harness native port/data-directory guards and the approval-gated runbook. Docker deferred.
+- **Evidence:** 97 isolated mock tests passed; proposed paths absent and no port 55432 listener reported. No cluster/database operation or persisted test.
+- **Limits:** DB-002 remains IN_PROGRESS; DB-001/QA-009 NOT_VERIFIED. Local source checkpoint does not authorize cluster operations.
+
+## 2026-11-29 — DB-002B.1 — Disposable database safety preparation
+
+- **Change:** Committed BE-005 locally (`1dd65aadaaa3c47deb5dae106ac51e4c5a797a56`); tightened disposable harness identity, schema, and environment guards; prepared an approval-gated provisioning runbook.
+- **Evidence:** 95 mock tests passed (`DB-002B1-MOCK`). Local Docker context found, daemon unavailable. No image download, database connection, container, migration, or persisted test.
+- **Limits:** DB-002 IN_PROGRESS; DB-001/QA-009 NOT_VERIFIED. New preparation changes are uncommitted.
+
 ## 2026-11-29 — BE-005 — Clinical PDF data integrity
 
 - **Change:** Removed fabricated probability, Low risk, patient blood group, report time/ID, analysis-complete finding, and reassuring advice from the legacy PDF generator. Preserved recorded values, including zero probability, and labeled it Model Risk Probability.

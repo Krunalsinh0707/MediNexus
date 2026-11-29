@@ -24,3 +24,5 @@ Purpose: centralized source-backed issue register, distinct from approved work. 
 | KI-016 | Residual probability and doctor metadata fallbacks / P0 / clinical components & PDF | Historical FE and PDF `0.5`/`0.85`, Low risk, and confidence fallbacks corrected in source by FE-005 and BE-005. | PDF now displays unavailable for missing/invalid probability and unspecified risk; live browser/API and database verification remain open. | FE-005 and BE-005 UNIT_VERIFIED; QA-010 open / PARTIALLY_MITIGATED / 19 FE tests and 14 synthetic PDF tests passed; E2E pending. |
 
 When closing an issue, record exact code diff, test run ID, deployed environment and remaining limitations. Do not silently convert source corrections into E2E proof.
+
+DB-002 infrastructure gap (2026-11-29): native PostgreSQL 18.6 is selected for resource limits; proposed data/log paths are absent and port 55432 has no reported listener. Disposable guard checks are mock-only, so installed schema, constraints, roles and instance ownership remain NOT_VERIFIED. Docker is deferred; DB-001 and QA-009 stay open.

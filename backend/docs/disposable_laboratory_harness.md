@@ -10,13 +10,18 @@ not authorization to provision it. Before any database operation, approve the
 exact database name, endpoint and role separately. The test process must set
 `HMS_DISPOSABLE_LAB_TESTS=1`, `PYTHON_DOTENV_DISABLED=1`,
 `HMS_DISPOSABLE_LAB_APPROVED_DATABASE` to that exact name,
-`HMS_DISPOSABLE_LAB_APPROVED_ROLE` to the approved role, and supply
+`HMS_DISPOSABLE_LAB_APPROVED_ROLE=medinexus_db002_test`,
+`HMS_DISPOSABLE_LAB_APPROVED_SYSTEM_ID` from independent instance verification,
+an isolated `HMS_DISPOSABLE_LAB_UPLOAD_ROOT` under the OS temp root, and
 `HMS_DISPOSABLE_LAB_DATABASE_URL` explicitly. The URL must use
-`postgresql+psycopg`, host `127.0.0.1`, port `5432`, the exact database name
-and role, and no query overrides. `HMS_DATABASE_URL` and `DATABASE_URL` must
-be absent from the test process; the harness never reads either or a dotenv
-file. It checks the connected endpoint, role, `public` schema and sole Alembic
-head `b9c0d1e2f3a4` before application-table inspection.
+`postgresql+psycopg`, host `127.0.0.1`, native server port `55432`, the exact
+database name and role, and no query overrides. `HMS_DATABASE_URL` and
+`DATABASE_URL` must be absent. The connected PostgreSQL internal port is
+`55432` for the selected native cluster; the harness also checks its exact
+`D:/MediNexus-TestDB/db002/pgdata` data directory, cluster system ID, role,
+public schema, sole
+Alembic head `c0d1e2f3a4b5`, appointment guards and identity/review objects.
+See `db002_disposable_postgres_runbook.md`. No live instance has been checked.
 
 The harness requires the exact current model table and column set in `public`,
 plus `alembic_version`, and every ORM table to have zero rows before it yields
@@ -25,7 +30,8 @@ for before/after snapshots, blocks known external calls, secondary ORM session
 construction, new or pooled SQLAlchemy checkouts, and schema DDL during the
 test body. It compares
 all ORM-table row fingerprints after rollback and rejects an escaped outer
-transaction. The test must use only that session. The guards do not establish
+transaction. The test must use only that session. The guards check named
+critical objects but do not establish
 that every index, constraint, trigger, function or view matches bootstrap;
 they cannot contain a previously checked-out connection or session,
 background work or filesystem writes. PostgreSQL sequences are not

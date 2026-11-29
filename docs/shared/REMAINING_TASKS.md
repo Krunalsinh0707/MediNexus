@@ -222,12 +222,12 @@ Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 dep
 
 ## DB-002 — Provision approved disposable PostgreSQL integration environment
 
-- **Priority / owner / status:** P1 / Codex + operator / NOT_STARTED.
+- **Priority / owner / status:** P1 / Codex + operator / IN_PROGRESS (DB-002B.1 safety preparation only; provisioning not authorized).
 - **Problem / source evidence:** Persisted transaction, constraint, and concurrency tests (`QA-009`, `INT-001`, `QA-001`–`QA-008`) require an isolated disposable PostgreSQL environment using synthetic fixtures only.
 - **Files / dependencies:** `backend/tests/integration_harness.py; backend/tests/disposable_lab_harness.py; backend/alembic/versions/`. Depends on: Explicit operator approval.
 - **Implementation / out of scope:** Provision an isolated disposable PostgreSQL target with exact identity guard and synthetic fixtures; never touch shared/production databases or real patient data. All PostgreSQL operations require separate explicit operator approval.
 - **Verification level / handoff:** INTEGRATION_VERIFIED prerequisite; update `TEST_RESULTS.md` and `DEPLOYMENT_GUIDE.md`.
-- **Blockers / completion evidence:** Operator approval required before any database provisioning or migration execution.
+- **Blockers / completion evidence:** BE-005 checkpoint `1dd65aadaaa3c47deb5dae106ac51e4c5a797a56`; native PostgreSQL 18.6 is preferred because of limited RAM. Native data/log paths were absent and no port 55432 listener was reported at preparation; 97 mock tests passed. Separate operator approvals required before initialization, startup, roles, bootstrap, test writes, stopping or teardown. Docker deferred.
 
 ## OPS-001 — Define durable deployment and recovery
 

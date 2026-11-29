@@ -20,6 +20,8 @@ Other template names include upload/backup roots, PostgreSQL tool directory and 
 
 ## Database and migration procedure
 
+DB-002 disposable test preparation is documented in [the proposed runbook](../../backend/docs/db002_disposable_postgres_runbook.md). A separate native PostgreSQL 18.6 cluster is preferred because of limited RAM; Docker is deferred and deployment Compose is unchanged. Initialization, startup, database/role creation, bootstrap, test writes, stopping and teardown each need separate approval. No installed schema state was checked.
+
 `backend/alembic/env.py` loads the backend `.env` with `override=False` before importing database configuration. Source migration chain and exact revision dependencies are in [schema](DATABASE_SCHEMA.md). Before any approved migration: establish approved existing target and identity, inspect live revision/data conflicts under a read-only guard, back up and verify restore capability, review locks/downtime and rollback limitations, then obtain explicit operator authorization. **No migration command is recommended for execution by this documentation task.** Source-defined `bootstrap_fresh_db.py` is for guarded fresh targets, not an automatic fallback. Never create or repurpose a database by inference.
 
 ## Initial operator setup

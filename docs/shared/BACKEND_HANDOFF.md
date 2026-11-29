@@ -4,6 +4,8 @@ Purpose: persistent Codex-to-Antigravity backend handoff. Owner: Codex; coordina
 
 ## Current state
 
+DB-002 native preparation (2026-11-29): due to limited RAM, a separate PostgreSQL 18.6 cluster is now preferred at `D:/MediNexus-TestDB/db002/pgdata`, `127.0.0.1:55432`; Docker is deferred. The disposable harness checks the exact native data directory, server port, approved system identifier, role, current revision and clinical schema guards. Mock-only suites passed 97/97. No cluster, database or persisted test was run. See `backend/docs/db002_disposable_postgres_runbook.md`. DB-001 and QA-009 remain unverified. BE-005 checkpoint: `1dd65aadaaa3c47deb5dae106ac51e4c5a797a56`.
+
 BE-005 is UNIT_VERIFIED for the legacy `/reports/pdf/{report_type}/{report_id}` generator. It now treats probability as a nullable finite real in `[0, 1]`, preserves zero, displays invalid/missing values as unavailable, and never derives risk from predictions. Missing patient/report metadata and clinical findings are shown as unavailable. No route, schema, database, or frontend changes were made. Synthetic PDF text extraction passed; live endpoint and visual layout remain NOT_VERIFIED.
 
 ## Handoff BE-H005

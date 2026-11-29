@@ -2,6 +2,8 @@
 
 Purpose: distinguish approved decisions from proposals and record their consequences. Owner: ChatGPT coordinator, with affected agent review. Updated: 2026-11-28. Source: [repository baseline](../../README.md), [root agent instructions](../../AGENTS.md), [appointment scheduling](../../backend/src/appointment_service.py), [pharmacy gateway](../../backend/src/pharmacy_service.py), user DOC-001 request. Related: [roadmap](DEVELOPMENT_ROADMAP.md), [tasks](REMAINING_TASKS.md), [safety](SECURITY_AND_CLINICAL_SAFETY.md). Verification: decisions are governance records; implementation and runtime compliance are NOT_VERIFIED unless linked to tests.
 
+DB-002 preparation decision (not a deployment decision): prefer a separate native PostgreSQL 18.6 cluster on loopback port 55432 with a dedicated data directory and separate roles because the operator has limited RAM. Docker remains a deferred option. An existing application database is excluded. See the DB-002 runbook. Operator authorization for each execution stage remains pending.
+
 ## ADR-001 — Antigravity frontend and Codex backend ownership
 
 - **Date / status / approval:** 2026-11-28 / Accepted / explicit DOC-001 instruction.

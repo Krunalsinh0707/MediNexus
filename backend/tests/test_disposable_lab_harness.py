@@ -3,6 +3,8 @@
 from contextlib import nullcontext
 from types import SimpleNamespace
 import smtplib
+from pathlib import Path
+import tempfile
 
 import psycopg
 import pytest
@@ -14,12 +16,16 @@ from sqlalchemy.pool import Pool
 import disposable_lab_harness as harness
 
 
-URL = "postgresql+psycopg://synthetic@127.0.0.1:5432/medinexus_lab_disposable_test"
+SYSTEM_ID = "1234567890123456789"
+URL = "postgresql+psycopg://medinexus_db002_test@127.0.0.1:55432/medinexus_lab_disposable_test"
 ENV = {
     "HMS_DISPOSABLE_LAB_TESTS": "1",
     "PYTHON_DOTENV_DISABLED": "1",
     "HMS_DISPOSABLE_LAB_APPROVED_DATABASE": harness.DISPOSABLE_DATABASE,
-    "HMS_DISPOSABLE_LAB_APPROVED_ROLE": "synthetic",
+    "HMS_DISPOSABLE_LAB_APPROVED_DATA_DIRECTORY": harness.NATIVE_DATA_DIRECTORY.as_posix(),
+    "HMS_DISPOSABLE_LAB_APPROVED_ROLE": harness.TEST_ROLE,
+    "HMS_DISPOSABLE_LAB_APPROVED_SYSTEM_ID": SYSTEM_ID,
+    "HMS_DISPOSABLE_LAB_UPLOAD_ROOT": str(Path(tempfile.gettempdir()) / "medinexus-db002-uploads-test"),
     "HMS_DISPOSABLE_LAB_DATABASE_URL": URL,
 }
 
@@ -29,17 +35,20 @@ ENV = {
     {"PYTHON_DOTENV_DISABLED": "0"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL": ""},
     {"HMS_DISPOSABLE_LAB_APPROVED_DATABASE": "medinexus"},
+    {"HMS_DISPOSABLE_LAB_APPROVED_DATA_DIRECTORY": "D:/other/pgdata"},
     {"HMS_DISPOSABLE_LAB_APPROVED_ROLE": "other"},
+    {"HMS_DISPOSABLE_LAB_APPROVED_SYSTEM_ID": ""},
+    {"HMS_DISPOSABLE_LAB_UPLOAD_ROOT": ""},
     {"HMS_DATABASE_URL": "application-target-must-not-be-used"},
     {"DATABASE_URL": "fallback-target-must-not-be-used"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL":
-     "postgresql+psycopg://synthetic@127.0.0.1:5432/medinexus"},
+     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:55432/medinexus"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL":
-     "postgresql+psycopg://synthetic@localhost:5432/medinexus_lab_disposable_test"},
+     "postgresql+psycopg://medinexus_db002_test@localhost:55432/medinexus_lab_disposable_test"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL":
-     "postgresql+psycopg://synthetic@127.0.0.1:5433/medinexus_lab_disposable_test"},
+     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:5432/medinexus_lab_disposable_test"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL":
-     "postgresql+psycopg://synthetic@127.0.0.1:5432/medinexus_lab_disposable_test?host=other"},
+     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:55432/medinexus_lab_disposable_test?host=other"},
 ])
 def test_exact_process_target_guard_rejects_unsafe_configuration(change):
     with pytest.raises(harness.IntegrationSafetyError):
@@ -49,7 +58,7 @@ def test_exact_process_target_guard_rejects_unsafe_configuration(change):
 def test_target_guard_accepts_only_explicit_disposable_url():
     url = harness.require_target(ENV)
     assert (url.host, url.port, url.database, url.username) == (
-        "127.0.0.1", 5432, harness.DISPOSABLE_DATABASE, "synthetic")
+        "127.0.0.1", 55432, harness.DISPOSABLE_DATABASE, harness.TEST_ROLE)
 
 
 class Result:
@@ -71,8 +80,10 @@ class IdentityConnection:
         self.values = {
             "current_database()": harness.DISPOSABLE_DATABASE,
             "inet_server_addr()": "127.0.0.1",
-            "inet_server_port()": 5432,
-            "current_user": "synthetic",
+            "inet_server_port()": 55432,
+            "current_user": harness.TEST_ROLE,
+            "data_directory": harness.NATIVE_DATA_DIRECTORY.as_posix(),
+            "system_identifier": SYSTEM_ID,
             "current_schema()": "public",
             "version_num": [harness.EXPECTED_HEAD],
             **values,
@@ -88,15 +99,17 @@ class IdentityConnection:
 @pytest.mark.parametrize("value", [
     {"current_database()": "medinexus"},
     {"inet_server_addr()": "127.0.0.2"},
-    {"inet_server_port()": 5433},
+    {"inet_server_port()": 5432},
     {"current_user": "other"},
+    {"data_directory": "D:/other/pgdata"},
+    {"system_identifier": "9999999999999999999"},
     {"current_schema()": "other"},
     {"version_num": ["a8b9c0d1e2f3"]},
 ])
 def test_connected_identity_rejects_mismatch_before_application_queries(value):
     connection = IdentityConnection(**value)
     with pytest.raises(harness.IntegrationSafetyError):
-        harness.verify_identity(connection, make_url(URL))
+        harness.verify_identity(connection, make_url(URL), SYSTEM_ID)
     assert all("users" not in statement for statement in connection.queries)
     if "current_database()" in value:
         assert connection.queries == ["SELECT current_database()"]
@@ -104,8 +117,8 @@ def test_connected_identity_rejects_mismatch_before_application_queries(value):
 
 def test_connected_identity_accepts_exact_target_and_head():
     connection = IdentityConnection()
-    harness.verify_identity(connection, make_url(URL))
-    assert len(connection.queries) == 6
+    harness.verify_identity(connection, make_url(URL), SYSTEM_ID)
+    assert len(connection.queries) == 8
 
 
 def test_schema_layout_rejects_missing_columns_and_unrelated_tables():
@@ -151,9 +164,79 @@ def test_snapshot_confirms_read_only_mode_before_identity_and_fingerprint(monkey
     monkeypatch.setattr(harness, "verify_schema_layout", lambda *_args: calls.append("schema"))
     monkeypatch.setattr(harness, "fingerprint_rows", lambda *_args: calls.append("fingerprint") or {})
     engine = SimpleNamespace(connect=Connection)
-    assert harness.read_only_snapshot(engine, make_url(URL), ("users",)) == {}
+    monkeypatch.setattr(harness, "verify_required_objects", lambda *_args: calls.append("objects"))
+    assert harness.read_only_snapshot(engine, make_url(URL), ("users",), SYSTEM_ID) == {}
     assert calls == ["SET TRANSACTION READ ONLY", "SELECT current_setting('transaction_read_only')",
-                     "identity", "schema", "fingerprint"]
+                     "identity", "schema", "objects", "fingerprint"]
+
+
+def test_required_clinical_objects_fail_closed():
+    class EmptyCatalog:
+        def execute(self, statement):
+            return Result([])
+
+    with pytest.raises(harness.IntegrationSafetyError, match="clinical guards"):
+        harness.verify_required_objects(EmptyCatalog())
+
+
+def test_missing_appointment_index_or_check_definition_fails_closed():
+    class Catalog:
+        def __init__(self, bad_index=False, bad_check=False):
+            self.bad_index, self.bad_check = bad_index, bad_check
+
+        def execute(self, statement):
+            query = str(statement)
+            if "pg_get_constraintdef" in query:
+                value = "wrong" if self.bad_check else "time_slot appointment_date REQUESTED CONFIRMED to_char"
+            elif "indexdef" in query:
+                value = "wrong" if self.bad_index else "CREATE UNIQUE INDEX ON appointments (doctor_id, appointment_date) WHERE status IN ('REQUESTED', 'CONFIRMED')"
+            elif "pg_catalog.pg_constraint" in query:
+                value = ["ck_appointments_active_canonical_slot"]
+            elif "pg_catalog.pg_indexes" in query:
+                value = ["uq_appointments_active_doctor_start"]
+            elif "pg_catalog.pg_trigger" in query:
+                value = ["users_patient_mrn_guard", "medical_review_revision_validate_insert",
+                         "medical_review_revision_immutable_rows", "medical_review_revision_immutable_truncate"]
+            else:
+                value = ["assign_and_protect_patient_mrn", "validate_medical_review_revision_insert",
+                         "reject_medical_review_revision_change"]
+            return Result(value)
+
+    harness.verify_required_objects(Catalog())
+    with pytest.raises(harness.IntegrationSafetyError, match="slot check"):
+        harness.verify_required_objects(Catalog(bad_check=True))
+    with pytest.raises(harness.IntegrationSafetyError, match="index definition"):
+        harness.verify_required_objects(Catalog(bad_index=True))
+
+
+def test_missing_appointment_index_or_check_definition_fails_closed():
+    class Catalog:
+        def __init__(self, bad_index=False, bad_check=False):
+            self.bad_index, self.bad_check = bad_index, bad_check
+
+        def execute(self, statement):
+            query = str(statement)
+            if "pg_get_constraintdef" in query:
+                value = "wrong" if self.bad_check else "time_slot appointment_date REQUESTED CONFIRMED to_char"
+            elif "indexdef" in query:
+                value = "wrong" if self.bad_index else "CREATE UNIQUE INDEX ON appointments (doctor_id, appointment_date) WHERE status IN ('REQUESTED', 'CONFIRMED')"
+            elif "pg_catalog.pg_constraint" in query:
+                value = ["ck_appointments_active_canonical_slot"]
+            elif "pg_catalog.pg_indexes" in query:
+                value = ["uq_appointments_active_doctor_start"]
+            elif "pg_catalog.pg_trigger" in query:
+                value = ["users_patient_mrn_guard", "medical_review_revision_validate_insert",
+                         "medical_review_revision_immutable_rows", "medical_review_revision_immutable_truncate"]
+            else:
+                value = ["assign_and_protect_patient_mrn", "validate_medical_review_revision_insert",
+                         "reject_medical_review_revision_change"]
+            return Result(value)
+
+    harness.verify_required_objects(Catalog())
+    with pytest.raises(harness.IntegrationSafetyError, match="slot check"):
+        harness.verify_required_objects(Catalog(bad_check=True))
+    with pytest.raises(harness.IntegrationSafetyError, match="index definition"):
+        harness.verify_required_objects(Catalog(bad_index=True))
 
 
 def test_unconfirmed_read_only_snapshot_stops_before_identity(monkeypatch):
@@ -174,7 +257,7 @@ def test_unconfirmed_read_only_snapshot_stops_before_identity(monkeypatch):
     monkeypatch.setattr(harness, "verify_schema_layout", lambda *_args: pytest.fail("schema queried"))
     monkeypatch.setattr(harness, "fingerprint_rows", lambda *_args: pytest.fail("rows queried"))
     with pytest.raises(harness.IntegrationSafetyError, match="Read-only"):
-        harness.read_only_snapshot(SimpleNamespace(connect=Connection), make_url(URL), ("users",))
+        harness.read_only_snapshot(SimpleNamespace(connect=Connection), make_url(URL), ("users",), SYSTEM_ID)
 
 
 def test_nonempty_target_is_rejected():
@@ -240,6 +323,7 @@ def mock_scope(monkeypatch, snapshots=None, live_rows=None):
     monkeypatch.setattr(harness, "read_only_snapshot", lambda *_args: next(observed))
     monkeypatch.setattr(harness, "verify_identity", lambda *_args: None)
     monkeypatch.setattr(harness, "verify_schema_layout", lambda *_args: None)
+    monkeypatch.setattr(harness, "verify_required_objects", lambda *_args: None)
     monkeypatch.setattr(harness, "fingerprint_rows", lambda *_args: live_rows or {"users": (0, "hash")})
     monkeypatch.setattr(harness, "block_test_side_effects", nullcontext)
     monkeypatch.setattr(harness.event, "listen", lambda *_args: None)
