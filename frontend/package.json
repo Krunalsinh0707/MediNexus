@@ -7,6 +7,18 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
+    "test:patient-registry": "node --test src/pages/patientRegistryErrors.test.js",
+    "test:clinical-orders": "node --test src/pages/clinicalOrderUi.test.js",
+    "test:medication-orders": "node --test src/pages/medicationOrderUi.test.js",
+    "test:pharmacy": "node --test src/pages/pharmacyUi.test.js",
+    "test:laboratory": "node --test src/pages/laboratoryUi.test.js",
+    "test:radiology": "node --test src/pages/radiologyUi.test.js",
+    "test:inpatient": "node --test src/pages/inpatientUi.test.js",
+    "test:nursing": "node --test src/pages/nursingUi.test.js",
+    "test:billing": "node --test src/pages/billingUi.test.js",
+    "test:insurance": "node --test src/pages/insuranceUi.test.js",
+    "test:inventory": "node --test src/pages/inventoryUi.test.js",
+    "test:workforce": "node --test src/pages/workforceUi.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
