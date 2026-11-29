@@ -102,7 +102,7 @@ const PriorityFocus = ({
               </button>
             </div>
           </div>
-        ) : (
+        ) : alertData?.hasClinicalData ? (
           <div className="bg-[#F0FDF4] border border-[#BBF7D0] rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col justify-between transition-all hover:shadow-xs">
             <div>
               <div className="flex items-start gap-3.5 mb-3">
@@ -115,17 +115,56 @@ const PriorityFocus = ({
                       No urgent health actions
                     </h3>
                     <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800 rounded-full border border-emerald-200">
-                      ALL STABLE
+                      RECORDED IN RANGE
                     </span>
                   </div>
                   <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed font-normal">
-                    All your recent clinical vitals, laboratory tests, and risk assessments are within acceptable reference ranges. Continue standard care routine.
+                    Your available clinical readings and reviewed reports are within standard reference ranges. Continue your care routine.
                   </p>
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-3 pt-4 border-t border-emerald-200/60 mt-3">
+              <Link
+                to="/analytics"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0D9488] hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-colors shadow-2xs"
+              >
+                <span>View health analytics</span>
+                <ChevronRight size={14} />
+              </Link>
+              <Link
+                to="/reports"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition-colors shadow-2xs"
+              >
+                <span>Medical reports</span>
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col justify-between transition-all hover:shadow-xs">
+            <div>
+              <div className="flex items-start gap-3.5 mb-3">
+                <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center shrink-0 border border-slate-200">
+                  <Clock size={20} />
+                </div>
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 flex-wrap mb-1">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
+                      No clinical readings available
+                    </h3>
+                    <span className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider bg-slate-100 text-slate-600 rounded-full border border-slate-200">
+                      UNAVAILABLE
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed font-normal">
+                    No recent vital measurements or diagnostic reports were found for your account. Record a reading or upload a report to populate clinical summaries.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-4 border-t border-slate-100 mt-3">
               <Link
                 to="/analytics"
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0D9488] hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-colors shadow-2xs"

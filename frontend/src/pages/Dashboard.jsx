@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
+// eslint-disable-next-line no-unused-vars
 import { motion } from 'framer-motion';
 import {
-  Activity, Heart, Zap, FileText, TrendingUp, AlertTriangle,
-  CheckCircle, Clock, Search, Bell, Download, RefreshCw, Eye, User, ShieldCheck
+  Activity, Heart, Zap, AlertTriangle,
+  CheckCircle, Clock, RefreshCw, Eye, ShieldCheck, Info
 } from 'lucide-react';
 import {
   Chart as ChartJS, CategoryScale, LinearScale, PointElement,
@@ -18,6 +19,7 @@ import MetricCard from '../components/MetricCard';
 import { useDashboard } from '../hooks/useDashboard';
 import { useLayout } from '../App';
 import ClinicalHeader from '../components/ClinicalHeader';
+import { deriveDashboardDisplay } from './clinicalDashboardViewModel';
 
 ChartJS.register(
   CategoryScale, LinearScale, PointElement, LineElement,
@@ -25,9 +27,22 @@ ChartJS.register(
 );
 
 const Dashboard = () => {
-  const { vitals, healthScore, chartData, telemetry, riskData, insights, loading, error, lastUpdated, refetch } = useDashboard();
+  const { vitals, healthScore, chartData, telemetry, riskData, insights, loading, error, partialError, lastUpdated, refetch } = useDashboard();
   const { toggleSidebar } = useLayout();
   const [timeRange, setTimeRange] = useState('Day');
+
+  const display = deriveDashboardDisplay({
+    vitals,
+    healthScore,
+    chartData,
+    telemetry,
+    riskData,
+    insights,
+    loading,
+    error
+  });
+
+  const secondsSinceUpdate = lastUpdated ? Math.max(0, Math.floor((new Date() - lastUpdated) / 1000)) : null;
 
   // Helper for Status Badges
   const StatusBadge = ({ status }) => {
@@ -40,13 +55,10 @@ const Dashboard = () => {
     return <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${classes}`}>{status}</span>;
   };
 
-  // Process sparkline data from chartData
-  const getSparkline = (key) => chartData.map(d => ({ value: d[key] }));
-
   const donutData = {
     labels: ['Low', 'Moderate', 'High'],
     datasets: [{
-      data: [riskData.low || 1, riskData.moderate || 0, riskData.high || 0],
+      data: [display.riskSummary.low ?? 0, display.riskSummary.moderate ?? 0, display.riskSummary.high ?? 0],
       backgroundColor: ['#10B981', '#F59E0B', '#EF4444'],
       borderWidth: 0,
       cutout: '75%',
@@ -64,45 +76,77 @@ const Dashboard = () => {
           onMenuClick={toggleSidebar} 
         />
 
+        {error && (
+          <div className="col-span-12 clinical-card border-l-4 border-l-rose-500 bg-rose-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 text-rose-700">
+              <AlertTriangle size={18} className="shrink-0" />
+              <span className="text-sm font-semibold">{error}</span>
+            </div>
+            <button onClick={refetch} className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-rose-700 hover:underline self-start sm:self-center">
+              <RefreshCw size={12} /> Retry
+            </button>
+          </div>
+        )}
+
+        {!error && partialError && (
+          <div className="col-span-12 clinical-card border-l-4 border-l-amber-500 bg-amber-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 text-amber-800">
+              <Info size={18} className="shrink-0" />
+              <span className="text-sm font-medium">Some clinical history sources could not be loaded. Displayed values reflect only available records.</span>
+            </div>
+            <button onClick={refetch} className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-800 hover:underline self-start sm:self-center">
+              <RefreshCw size={12} /> Refresh
+            </button>
+          </div>
+        )}
+
         {/* 2. KPI SECTION */}
         <div className="col-span-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           <MetricCard 
             title="Glucose Levels"
-            value={vitals?.glucose?.value || '---'}
-            unit="mg/dL"
-            change={vitals?.glucose?.change}
+            value={display.glucoseKpi.value}
+            unit={display.glucoseKpi.unit}
+            change={display.glucoseKpi.change}
             loading={loading && !vitals}
+            error={Boolean(error)}
+            onRetry={refetch}
             icon={<Activity size={20} />}
-            sparklineData={getSparkline('glucose')}
-            lastUpdated={lastUpdated ? Math.floor((new Date() - lastUpdated) / 1000) : 0}
+            sparklineData={display.glucoseKpi.sparklineData}
+            lastUpdated={secondsSinceUpdate}
           />
           <MetricCard 
             title="Blood Pressure"
-            value={vitals?.bloodPressure ? `${vitals.bloodPressure.systolic}/${vitals.bloodPressure.diastolic}` : '---'}
-            unit="mmHg"
+            value={display.bpKpi.value}
+            unit={display.bpKpi.unit}
             loading={loading && !vitals}
+            error={Boolean(error)}
+            onRetry={refetch}
             icon={<Heart size={20} />}
-            sparklineData={getSparkline('systolic')}
-            lastUpdated={lastUpdated ? Math.floor((new Date() - lastUpdated) / 1000) : 0}
+            sparklineData={display.bpKpi.sparklineData}
+            lastUpdated={secondsSinceUpdate}
           />
           <MetricCard 
             title="Avg Heart Rate"
-            value={vitals?.heartRate?.value || '---'}
-            unit="BPM"
-            change={vitals?.heartRate?.change}
+            value={display.heartRateKpi.value}
+            unit={display.heartRateKpi.unit}
+            change={display.heartRateKpi.change}
             loading={loading && !vitals}
+            error={Boolean(error)}
+            onRetry={refetch}
             icon={<Zap size={20} />}
-            sparklineData={getSparkline('glucose').map(d => ({ value: d.value * 0.8 }))} // Simulated HR sparkline
-            lastUpdated={lastUpdated ? Math.floor((new Date() - lastUpdated) / 1000) : 0}
+            sparklineData={display.heartRateKpi.sparklineData}
+            lastUpdated={secondsSinceUpdate}
           />
           <MetricCard 
             title="Composite Health Score"
-            value={`${healthScore || 100}/100`}
-            unit={healthScore >= 80 ? "Optimal" : healthScore >= 60 ? "Moderate" : "Low"}
+            value={display.healthScoreKpi.value}
+            unit={display.healthScoreKpi.unit}
             loading={loading && !vitals}
+            error={Boolean(error)}
+            onRetry={refetch}
             icon={<ShieldCheck size={20} />}
-            sparklineData={getSparkline('glucose').reverse()}
-            lastUpdated={lastUpdated ? Math.floor((new Date() - lastUpdated) / 1000) : 0}
+            sparklineData={display.healthScoreKpi.sparklineData}
+            lastUpdated={secondsSinceUpdate}
           />
         </div>
 
@@ -126,55 +170,75 @@ const Dashboard = () => {
             </div>
           </div>
           <div className="h-[350px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colPrimary" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0F9D8A" stopOpacity={0.1}/>
-                    <stop offset="95%" stopColor="#0F9D8A" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#94A3B8', fontWeight: '700' }} />
-                <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#94A3B8', fontWeight: '700' }} />
-                <RechartsTooltip contentStyle={{ borderRadius: '12px', border: '1px solid #E2E8F0', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)', fontWeight: '700' }} />
-                <RechartsLegend verticalAlign="top" iconType="circle" align="right" wrapperStyle={{ paddingBottom: '20px', fontSize: '11px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase' }}/>
-                <Area type="monotone" name="Glucose" dataKey="glucose" stroke="#0F9D8A" strokeWidth={3} fillOpacity={1} fill="url(#colPrimary)" />
-                <Area type="monotone" name="Systolic BP" dataKey="systolic" stroke="#8B5CF6" strokeWidth={3} fillOpacity={0} />
-              </AreaChart>
-            </ResponsiveContainer>
+            {loading && chartData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm font-semibold text-slate-400">
+                Loading recorded vital trends...
+              </div>
+            ) : chartData.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center px-6 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                <p className="text-sm font-bold text-slate-600">No vital trend data available</p>
+                <p className="text-xs text-slate-400 mt-1">Recorded glucose or blood pressure assessments are required to render a trend.</p>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="colPrimary" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#0F9D8A" stopOpacity={0.1}/>
+                      <stop offset="95%" stopColor="#0F9D8A" stopOpacity={0}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                  <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#94A3B8', fontWeight: '700' }} />
+                  <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#94A3B8', fontWeight: '700' }} />
+                  <RechartsTooltip contentStyle={{ borderRadius: '12px', border: '1px solid #E2E8F0', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)', fontWeight: '700' }} />
+                  <RechartsLegend verticalAlign="top" iconType="circle" align="right" wrapperStyle={{ paddingBottom: '20px', fontSize: '11px', fontWeight: '800', color: '#64748B', textTransform: 'uppercase' }}/>
+                  <Area type="monotone" name="Glucose" dataKey="glucose" stroke="#0F9D8A" strokeWidth={3} fillOpacity={1} fill="url(#colPrimary)" />
+                  <Area type="monotone" name="Systolic BP" dataKey="systolic" stroke="#8B5CF6" strokeWidth={3} fillOpacity={0} />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
         <div className="col-span-12 lg:col-span-4 clinical-card p-6 flex flex-col">
           <h2 className="text-[20px] font-bold text-slate-800 tracking-tight mb-8">Risk Distribution</h2>
           <div className="flex-1 relative min-h-[300px]">
-            <Doughnut 
-              data={donutData} 
-              options={{
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                  legend: { position: 'bottom', labels: { padding: 20, usePointStyle: true, font: { family: 'Inter', size: 11, weight: '700' } } }
-                }
-              }} 
-            />
-            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none pb-12">
-              <span className="text-4xl font-black text-slate-800 leading-none">{(riskData.low + riskData.moderate + riskData.high) || 0}</span>
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Total Assessments</span>
-            </div>
+            {display.riskSummary.hasData ? (
+              <>
+                <Doughnut
+                  data={donutData}
+                  options={{
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                      legend: { position: 'bottom', labels: { padding: 20, usePointStyle: true, font: { family: 'Inter', size: 11, weight: '700' } } }
+                    }
+                  }}
+                />
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none pb-12">
+                  <span className="text-4xl font-black text-slate-800 leading-none">{display.riskSummary.total}</span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Total Assessments</span>
+                </div>
+              </>
+            ) : (
+              <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-4 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+                <span className="text-sm font-bold text-slate-600">Risk distribution unavailable</span>
+                <span className="text-xs text-slate-400 mt-1">No risk assessments recorded.</span>
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-slate-50">
             <div className="text-center">
-              <span className="block text-[14px] font-bold text-emerald-600">{riskData.low || 0}</span>
+              <span className="block text-[14px] font-bold text-emerald-600">{display.riskSummary.low ?? '---'}</span>
               <span className="text-[9px] font-black text-slate-400 uppercase">Low</span>
             </div>
             <div className="text-center border-x border-slate-100">
-              <span className="block text-[14px] font-bold text-amber-600">{riskData.moderate || 0}</span>
+              <span className="block text-[14px] font-bold text-amber-600">{display.riskSummary.moderate ?? '---'}</span>
               <span className="text-[9px] font-black text-slate-400 uppercase">Mod</span>
             </div>
             <div className="text-center">
-              <span className="block text-[14px] font-bold text-rose-600">{riskData.high || 0}</span>
+              <span className="block text-[14px] font-bold text-rose-600">{display.riskSummary.high ?? '---'}</span>
               <span className="text-[9px] font-black text-slate-400 uppercase">High</span>
             </div>
           </div>
@@ -182,10 +246,9 @@ const Dashboard = () => {
 
         {/* 4. ALERT SECTION */}
         {(() => {
-          const highRiskScans = telemetry.filter(t => t.status === 'High Risk');
-          const isHighRisk = highRiskScans.length > 0 || riskData.high > 0;
+          const { mode, highRiskScans, highRiskCount } = display.alertState;
           
-          if (isHighRisk) {
+          if (mode === 'high_risk') {
             return (
               <div className="col-span-12 clinical-card border-l-4 border-l-rose-500 bg-rose-50/30 p-6 flex items-start gap-5">
                 <div className="w-12 h-12 rounded-xl bg-rose-100 flex items-center justify-center text-rose-600 shrink-0">
@@ -197,18 +260,20 @@ const Dashboard = () => {
                     <span className="px-3 py-1 bg-rose-100 text-rose-700 text-[10px] font-black uppercase rounded-lg">High Severity</span>
                   </div>
                   <p className="text-slate-600 font-medium mb-3">
-                    AI Engine detected {highRiskScans.length || riskData.high} high-risk physiological vector(s) requiring clinical review ({highRiskScans.map(s => s.scanType).join(', ') || 'Risk Assessment'}).
+                    AI Engine detected {highRiskCount} high-risk physiological vector(s) requiring clinical review ({highRiskScans.map(s => s.scanType).join(', ') || 'Risk Assessment'}).
                   </p>
                   <div className="flex gap-4">
                     <div className="flex items-center gap-2 text-[11px] font-bold text-slate-400 uppercase">
-                      <Clock size={14} /> Last Scan: {highRiskScans[0]?.timestamp || 'Recent'}
+                      <Clock size={14} /> Last Scan: {highRiskScans[0]?.timestamp || 'Timestamp unavailable'}
                     </div>
                     <button onClick={refetch} className="text-[11px] font-black text-rose-600 uppercase hover:underline">Synchronize Records</button>
                   </div>
                 </div>
               </div>
             );
-          } else {
+          }
+
+          if (mode === 'nominal') {
             return (
               <div className="col-span-12 clinical-card border-l-4 border-l-emerald-500 bg-emerald-50/30 p-6 flex items-start gap-5">
                 <div className="w-12 h-12 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
@@ -219,10 +284,10 @@ const Dashboard = () => {
                     <h3 className="text-[18px] font-bold text-slate-900">Physiological Safety Status</h3>
                     <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase rounded-lg">Nominal</span>
                   </div>
-                  <p className="text-slate-600 font-medium mb-3">All monitored physiological vectors are operating within normal clinical reference ranges.</p>
+                  <p className="text-slate-600 font-medium mb-3">Recorded physiological vectors show no high-risk flags in available clinical assessments.</p>
                   <div className="flex gap-4">
                     <div className="flex items-center gap-2 text-[11px] font-bold text-slate-400 uppercase">
-                      <Clock size={14} /> System Verified: {lastUpdated ? new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Live'}
+                      <Clock size={14} /> Last Checked: {lastUpdated ? new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Unavailable'}
                     </div>
                     <button onClick={refetch} className="text-[11px] font-black text-emerald-600 uppercase hover:underline">Synchronize Records</button>
                   </div>
@@ -230,6 +295,32 @@ const Dashboard = () => {
               </div>
             );
           }
+
+          return (
+            <div className="col-span-12 clinical-card border-l-4 border-l-slate-300 bg-slate-50/60 p-6 flex items-start gap-5">
+              <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 shrink-0">
+                <Info size={24} />
+              </div>
+              <div className="flex-1">
+                <div className="flex items-center justify-between mb-1">
+                  <h3 className="text-[18px] font-bold text-slate-900">Physiological Safety Status</h3>
+                  <span className="px-3 py-1 bg-slate-200 text-slate-600 text-[10px] font-black uppercase rounded-lg">
+                    {mode === 'loading' ? 'Loading' : 'Unavailable'}
+                  </span>
+                </div>
+                <p className="text-slate-600 font-medium mb-3">
+                  {mode === 'error'
+                    ? 'Clinical safety status cannot be determined because telemetry failed to load.'
+                    : mode === 'loading'
+                      ? 'Loading clinical assessments and physiological measurements...'
+                      : 'No physiological assessments or vital readings are available yet.'}
+                </p>
+                <div className="flex gap-4">
+                  <button onClick={refetch} className="text-[11px] font-black text-[#0F9D8A] uppercase hover:underline">Synchronize Records</button>
+                </div>
+              </div>
+            </div>
+          );
         })()}
 
         {/* 5. AI INSIGHTS + TABLE */}
@@ -245,27 +336,34 @@ const Dashboard = () => {
               Generate Audit Report
             </button>
           </div>
-          <div className="space-y-6">
-            {[
-              { label: 'Cardiac Vector Stability', val: (insights?.cardiac_confidence || 0.15) * 100 },
-              { label: 'Glycemic Response Index', val: (insights?.glucose_confidence || 0.12) * 100 },
-              { label: 'Hypertension Progression', val: (insights?.hypertension_confidence || 0.20) * 100 }
-            ].map((item, i) => (
-              <div key={i}>
-                <div className="flex justify-between items-end mb-2">
-                  <span className="text-[12px] font-bold text-slate-700 uppercase tracking-tight">{item.label}</span>
-                  <span className="text-[10px] font-black text-slate-400">{item.val.toFixed(1)}% Confidence</span>
+          {!display.insightsState.hasAnyInsight ? (
+            <div className="py-10 px-4 text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
+              <p className="text-sm font-bold text-slate-600">No AI confidence scores available</p>
+              <p className="text-xs text-slate-400 mt-1">Model confidence metrics are shown only when returned by a clinical assessment.</p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {display.insightsState.items.map((item) => (
+                <div key={item.key}>
+                  <div className="flex justify-between items-end mb-2">
+                    <span className="text-[12px] font-bold text-slate-700 uppercase tracking-tight">{item.label}</span>
+                    <span className="text-[10px] font-black text-slate-400">
+                      {item.available ? `${item.percent.toFixed(1)}% Confidence` : 'Unavailable'}
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                    {item.available && (
+                      <motion.div
+                        initial={{ width: 0 }}
+                        animate={{ width: `${item.percent}%` }}
+                        className={`h-full rounded-full ${item.percent > 70 ? 'bg-rose-500' : (item.percent > 40 ? 'bg-amber-500' : 'bg-[#0F9D8A]')}`}
+                      />
+                    )}
+                  </div>
                 </div>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                  <motion.div 
-                    initial={{ width: 0 }}
-                    animate={{ width: `${item.val}%` }}
-                    className={`h-full rounded-full ${item.val > 70 ? 'bg-rose-500' : (item.val > 40 ? 'bg-amber-500' : 'bg-[#0F9D8A]')}`}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="col-span-12 lg:col-span-6 clinical-card overflow-hidden">
@@ -284,18 +382,26 @@ const Dashboard = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 bg-white">
-                {telemetry.slice(0, 5).map((t, i) => (
-                  <tr key={i} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="px-6 py-4 text-[13px] font-bold text-slate-700">{t.scanType}</td>
-                    <td className="px-6 py-4 text-[11px] font-semibold text-slate-400">{t.timestamp}</td>
-                    <td className="px-6 py-4"><StatusBadge status={t.status} /></td>
-                    <td className="px-6 py-4 text-right">
-                      <button className="text-[11px] font-black text-[#0F9D8A] uppercase tracking-widest hover:underline flex items-center gap-1 ml-auto">
-                        <Eye size={12} /> View
-                      </button>
+                {telemetry.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-6 py-10 text-center text-xs font-semibold text-slate-400">
+                      {error ? 'Unable to load clinical assessment records.' : 'No clinical assessment records available.'}
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  telemetry.slice(0, 5).map((t, i) => (
+                    <tr key={t.id || i} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="px-6 py-4 text-[13px] font-bold text-slate-700">{t.scanType}</td>
+                      <td className="px-6 py-4 text-[11px] font-semibold text-slate-400">{t.timestamp}</td>
+                      <td className="px-6 py-4"><StatusBadge status={t.status} /></td>
+                      <td className="px-6 py-4 text-right">
+                        <button className="text-[11px] font-black text-[#0F9D8A] uppercase tracking-widest hover:underline flex items-center gap-1 ml-auto">
+                          <Eye size={12} /> View
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

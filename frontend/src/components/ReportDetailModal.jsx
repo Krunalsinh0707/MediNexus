@@ -1,9 +1,9 @@
 import React from 'react';
-import { 
-  X, FileText, Calendar, Building, User, CheckCircle2, 
-  AlertTriangle, AlertOctagon, ShieldCheck, Download, Activity, 
-  FileCheck2, Clock
+import {
+  X, Calendar, Building, User,
+  AlertTriangle, ShieldCheck, Activity, Clock
 } from 'lucide-react';
+import { deriveRiskBadgeState, parseModelProbability } from './clinicalDisplayHelpers';
 
 // Clinical reference ranges for extracted lab parameters
 const REFERENCE_RANGES = {
@@ -41,9 +41,9 @@ const getParameterStatus = (key, rawValue) => {
       label: key.replace(/_/g, ' '),
       value: rawValue,
       unit: '',
-      range: 'Clinical standard',
-      status: 'Normal',
-      badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      range: 'Reference unavailable',
+      status: 'Unverified',
+      badgeClass: 'bg-slate-50 text-slate-600 border-slate-200'
     };
   }
 
@@ -52,13 +52,13 @@ const getParameterStatus = (key, rawValue) => {
 
   if (num < ref.min) {
     status = num < ref.min * 0.8 ? 'Critical' : 'Attention';
-    badgeClass = status === 'Critical' 
-      ? 'bg-rose-50 text-rose-700 border-rose-200' 
+    badgeClass = status === 'Critical'
+      ? 'bg-rose-50 text-rose-700 border-rose-200'
       : 'bg-amber-50 text-amber-700 border-amber-200';
   } else if (num > ref.max) {
     status = num > ref.max * 1.25 ? 'Critical' : 'Attention';
-    badgeClass = status === 'Critical' 
-      ? 'bg-rose-50 text-rose-700 border-rose-200' 
+    badgeClass = status === 'Critical'
+      ? 'bg-rose-50 text-rose-700 border-rose-200'
       : 'bg-amber-50 text-amber-700 border-amber-200';
   }
 
@@ -78,16 +78,13 @@ const ReportDetailModal = ({ report, isOpen, onClose }) => {
   const rawParams = report.extracted_parameters || report.parameters || {};
   const paramEntries = Object.entries(rawParams);
 
-  // Risk styling
-  const riskLevel = report.ai_analysis?.risk_level?.toUpperCase() || 'LOW';
-  const riskBadgeColor = 
-    riskLevel === 'CRITICAL' || riskLevel === 'HIGH' ? 'bg-rose-50 text-rose-700 border-rose-200' :
-    riskLevel === 'MODERATE' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-    'bg-emerald-50 text-emerald-700 border-emerald-200';
+  // Risk styling & probability
+  const riskBadge = deriveRiskBadgeState(report.ai_analysis?.risk_level);
+  const aiProb = parseModelProbability(report.ai_analysis?.probability);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm overflow-y-auto">
-      <div 
+      <div
         className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-3xl w-full my-8 overflow-hidden transition-all"
         onClick={(e) => e.stopPropagation()}
       >
@@ -98,8 +95,8 @@ const ReportDetailModal = ({ report, isOpen, onClose }) => {
               <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-200 text-slate-700">
                 {report.report_source === 'hospital' ? 'Hospital Medical Record' : 'External Diagnostic Panel'}
               </span>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${riskBadgeColor}`}>
-                {riskLevel} RISK
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${riskBadge.badgeClass}`}>
+                {riskBadge.label}
               </span>
             </div>
             <h2 className="text-xl font-bold text-slate-900">{report.report_title}</h2>
@@ -199,9 +196,9 @@ const ReportDetailModal = ({ report, isOpen, onClose }) => {
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
-                  <span>Model Confidence:</span>
-                  <span className="text-teal-700">
-                    {Math.round((report.ai_analysis.probability || 0.85) * 100)}%
+                  <span>Model Risk Probability:</span>
+                  <span className={aiProb.available ? 'text-teal-700' : 'text-slate-400'}>
+                    {aiProb.available ? `${aiProb.percent}%` : 'Unavailable'}
                   </span>
                 </div>
               </div>

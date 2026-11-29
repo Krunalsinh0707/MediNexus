@@ -1,4 +1,5 @@
 import React from 'react';
+// eslint-disable-next-line no-unused-vars
 import { motion, AnimatePresence } from 'framer-motion';
 import { TrendingUp, TrendingDown, Clock, AlertCircle, RefreshCcw } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area } from 'recharts';
@@ -7,17 +8,19 @@ const MetricCard = ({
   title, 
   value, 
   unit = '', 
-  change = 0, 
+  change = null,
   loading = false, 
   error = false, 
   onRetry, 
-  lastUpdated,
+  lastUpdated = null,
   icon,
   sparklineData = [] 
 }) => {
   
-  const isPositive = change > 0;
-  const statusColor = change === 0 ? 'text-slate-400' : (isPositive ? 'text-rose-500' : 'text-emerald-500');
+  const hasChange = typeof change === 'number' && Number.isFinite(change);
+  const isPositive = hasChange && change > 0;
+  const statusColor = !hasChange || change === 0 ? 'text-slate-400' : (isPositive ? 'text-rose-500' : 'text-emerald-500');
+  const isUnavailable = value === null || value === undefined || value === 'Unavailable';
 
   return (
     <div className="clinical-card p-5 h-full flex flex-col relative overflow-hidden group">
@@ -64,8 +67,8 @@ const MetricCard = ({
                       <Area 
                         type="monotone" 
                         dataKey="value" 
-                        stroke={change >= 0 ? "#F43F5E" : "#10B981"} 
-                        fill={change >= 0 ? "#FFF1F2" : "#F0FDF4"} 
+                        stroke={hasChange && change >= 0 ? "#F43F5E" : "#10B981"}
+                        fill={hasChange && change >= 0 ? "#FFF1F2" : "#F0FDF4"}
                         strokeWidth={1.5} 
                         isAnimationActive={false}
                       />
@@ -78,19 +81,23 @@ const MetricCard = ({
             <div className="flex-1">
               <span className="text-small-uppercase mb-1 block">{title}</span>
               <div className="flex items-baseline gap-1">
-                <h2 className="text-2xl font-bold text-slate-800">{value}</h2>
-                <span className="text-xs font-semibold text-slate-400 uppercase tracking-tighter">{unit}</span>
+                <h2 className={`font-bold ${isUnavailable ? 'text-lg text-slate-400' : 'text-2xl text-slate-800'}`}>
+                  {isUnavailable ? 'Unavailable' : value}
+                </h2>
+                {unit && (
+                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-tighter">{unit}</span>
+                )}
               </div>
             </div>
 
             <div className="mt-4 pt-4 border-t border-slate-50 flex items-center justify-between">
               <div className={`flex items-center gap-1 text-[11px] font-bold ${statusColor}`}>
-                {change !== 0 && (isPositive ? <TrendingUp size={12} /> : <TrendingDown size={12} />)}
-                {change !== 0 ? `${Math.abs(change)}%` : 'Stable'}
-                <span className="text-slate-300 font-medium ml-1">Trend</span>
+                {hasChange && change !== 0 && (isPositive ? <TrendingUp size={12} /> : <TrendingDown size={12} />)}
+                {!hasChange ? 'No trend' : (change !== 0 ? `${Math.abs(change)}%` : 'Stable')}
+                {hasChange && <span className="text-slate-300 font-medium ml-1">Trend</span>}
               </div>
               <div className="text-[10px] text-slate-400 flex items-center gap-1 font-bold uppercase tracking-wider">
-                <Clock size={10} /> {lastUpdated ? `${lastUpdated}s` : 'Now'}
+                <Clock size={10} /> {lastUpdated === null || lastUpdated === undefined ? 'Unavailable' : (lastUpdated === 0 ? 'Just now' : `${lastUpdated}s`)}
               </div>
             </div>
           </motion.div>

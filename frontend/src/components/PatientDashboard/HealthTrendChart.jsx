@@ -106,6 +106,9 @@ const HealthTrendChart = ({ historicalData = {} }) => {
   }, [historicalData, activeMetric, activeTimeframe]);
 
   const hasTrend = filteredData.length >= 2;
+  const hasSecondSeries = Boolean(
+    metricConfig.dataKey2 && filteredData.some((pt) => pt[metricConfig.dataKey2] !== null && pt[metricConfig.dataKey2] !== undefined)
+  );
 
   return (
     <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs mb-8">
@@ -175,7 +178,7 @@ const HealthTrendChart = ({ historicalData = {} }) => {
                     <stop offset="5%" stopColor="#0D9488" stopOpacity={0.25} />
                     <stop offset="95%" stopColor="#0D9488" stopOpacity={0.0} />
                   </linearGradient>
-                  {metricConfig.dataKey2 && (
+                  {hasSecondSeries && (
                     <linearGradient id="tealLightGradient" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#2DD4BF" stopOpacity={0.2} />
                       <stop offset="95%" stopColor="#2DD4BF" stopOpacity={0.0} />
@@ -209,7 +212,7 @@ const HealthTrendChart = ({ historicalData = {} }) => {
                   dot={{ fill: '#0D9488', r: 3 }}
                   activeDot={{ r: 5, stroke: '#FFFFFF', strokeWidth: 2 }}
                 />
-                {metricConfig.dataKey2 && (
+                {hasSecondSeries && (
                   <Area 
                     type="monotone" 
                     dataKey={metricConfig.dataKey2} 

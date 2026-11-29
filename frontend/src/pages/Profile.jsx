@@ -8,6 +8,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
+import {
+  buildInitialProfileForm,
+  deriveCareTeamDisplay,
+  deriveProfileSummary,
+  formatPatientId
+} from './profileModel';
 
 const Profile = () => {
   const { user, logout, refreshUser, updateUser } = useAuth();
@@ -20,46 +26,22 @@ const Profile = () => {
   const [showDiscardModal, setShowDiscardModal] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [partialErrorMsg, setPartialErrorMsg] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
 
-  // Summary counts and real activity
+  // Summary counts and real activity (null = unavailable)
   const [summaryStats, setSummaryStats] = useState({
-    reportsCount: 0,
-    appointmentsCount: 0,
-    aiAssessmentsCount: 0,
-    doctorsCount: 1
+    reportsCount: null,
+    appointmentsCount: null,
+    aiAssessmentsCount: null,
+    doctorsCount: null
   });
-  const [activityLogs, setActivityLogs] = useState([]);
+  const [activityState, setActivityState] = useState({ available: false, items: [] });
+  const [appointmentsOk, setAppointmentsOk] = useState(true);
   const [primaryDoctorInfo, setPrimaryDoctorInfo] = useState(null);
 
-  // Form Fields
-  const [formData, setFormData] = useState({
-    // Core User Model fields
-    fullName: '',
-    email: '',
-    mobileNo: '',
-    bloodGroup: 'B+',
-    // Extended profile_data JSON fields
-    dob: '1996-05-14',
-    gender: 'Male',
-    alternatePhone: '',
-    address: '42 Lotus Park, SG Highway',
-    city: 'Ahmedabad',
-    state: 'Gujarat',
-    postalCode: '380054',
-    emergencyName: 'Pooja Mori',
-    emergencyRelation: 'Spouse',
-    emergencyPhone: '9876543210',
-    emergencyAltPhone: '',
-    allergies: 'No known drug allergies (NKDA)',
-    medications: 'None currently prescribed',
-    conditions: 'None reported',
-    surgeries: 'None',
-    familyHistory: 'No chronic hereditary conditions',
-    preferredHospital: 'MediNexus Hospital',
-    primaryDoctor: 'Dr. Aarav Shah',
-    primaryDepartment: 'Cardiology'
-  });
+  // Form Fields (empty until loaded from backend; never fabricate clinical data)
+  const [formData, setFormData] = useState(() => buildInitialProfileForm());
 
   // Snapshot of data when entering view/edit mode to track dirty state
   const [savedDataSnapshot, setSavedDataSnapshot] = useState(formData);
@@ -74,43 +56,15 @@ const Profile = () => {
         const userRes = await api.get('/users/me');
         const u = userRes.data;
 
-        // Parse profile_data
-        const ext = (typeof u.profile_data === 'object' && u.profile_data !== null)
-          ? u.profile_data
-          : (typeof u.profile_data === 'string' ? JSON.parse(u.profile_data || '{}') : {});
-
-        const initialForm = {
-          fullName: u.full_name || '',
-          email: u.email || '',
-          mobileNo: u.mobile_no || '',
-          bloodGroup: u.blood_group || 'B+',
-          dob: ext.dob || '1996-05-14',
-          gender: ext.gender || 'Male',
-          alternatePhone: ext.alternatePhone || '',
-          address: ext.address || '42 Lotus Park, SG Highway',
-          city: ext.city || 'Ahmedabad',
-          state: ext.state || 'Gujarat',
-          postalCode: ext.postalCode || '380054',
-          emergencyName: ext.emergencyName || (ext.emergencyContact ? ext.emergencyContact.split('—')[0]?.trim() : 'Pooja Mori'),
-          emergencyRelation: ext.emergencyRelation || 'Spouse',
-          emergencyPhone: ext.emergencyPhone || (ext.emergencyContact ? ext.emergencyContact.split('—')[1]?.trim() : '9876543210'),
-          emergencyAltPhone: ext.emergencyAltPhone || '',
-          allergies: ext.allergies || 'No known drug allergies (NKDA)',
-          medications: ext.medications || 'None currently prescribed',
-          conditions: ext.conditions || 'None reported',
-          surgeries: ext.surgeries || 'None',
-          familyHistory: ext.familyHistory || 'No chronic hereditary conditions',
-          preferredHospital: ext.preferredHospital || 'MediNexus Hospital',
-          primaryDoctor: ext.primaryDoctor || 'Dr. Aarav Shah',
-          primaryDepartment: ext.primaryDepartment || 'Cardiology'
-        };
+        // Parse profile_data safely without fabricating clinical defaults
+        const initialForm = buildInitialProfileForm(u);
 
         if (isMounted) {
           setFormData(initialForm);
           setSavedDataSnapshot(initialForm);
         }
 
-        // 2. Fetch real stats (reports, appointments, analytics)
+        // 2. Fetch real stats (reports, appointments, analytics, activity)
         try {
           const [reportsRes, appsRes, analyticsRes, actRes] = await Promise.allSettled([
             api.get('/medical-reports/my'),
@@ -119,31 +73,32 @@ const Profile = () => {
             api.get('/users/me/activity')
           ]);
 
-          const reports = reportsRes.status === 'fulfilled' ? reportsRes.value.data : [];
-          const apps = appsRes.status === 'fulfilled' ? appsRes.value.data : [];
-          const analytics = analyticsRes.status === 'fulfilled' ? analyticsRes.value.data : null;
-          const acts = actRes.status === 'fulfilled' ? actRes.value.data : [];
+          const reportsOk = reportsRes.status === 'fulfilled';
+          const appsOk = appsRes.status === 'fulfilled';
+          const analyticsOk = analyticsRes.status === 'fulfilled';
+          const activityOk = actRes.status === 'fulfilled';
+
+          const derived = deriveProfileSummary({
+            reports: reportsOk ? reportsRes.value.data : [],
+            reportsOk,
+            appointments: appsOk ? appsRes.value.data : [],
+            appointmentsOk: appsOk,
+            analytics: analyticsOk ? analyticsRes.value.data : null,
+            analyticsOk,
+            activityLogs: activityOk ? actRes.value.data : [],
+            activityOk
+          });
 
           if (isMounted) {
-            setSummaryStats({
-              reportsCount: Array.isArray(reports) ? reports.length : (analytics?.total_reports || 0),
-              appointmentsCount: Array.isArray(apps) ? apps.length : (analytics?.total_appointments || 0),
-              aiAssessmentsCount: Array.isArray(reports) ? reports.filter(r => r.status === 'AI_PRE_ANALYZED' || r.status === 'DOCTOR_REVIEWED' || r.status === 'FINALIZED').length : 3,
-              doctorsCount: apps.length > 0 ? Array.from(new Set(apps.map(a => a.doctor_name))).length : 1
-            });
-
-            if (apps && apps.length > 0) {
-              const latestApp = apps[0];
-              setPrimaryDoctorInfo({
-                name: latestApp.doctor_name,
-                specialization: latestApp.specialization || 'Consultant Physician',
-                department: latestApp.department_name || 'General Medicine',
-                status: latestApp.status || 'Active',
-                date: latestApp.appointment_date
-              });
-            }
-
-            setActivityLogs(acts || []);
+            setSummaryStats(derived.summaryStats);
+            setPrimaryDoctorInfo(derived.primaryDoctorInfo);
+            setActivityState(derived.activityState);
+            setAppointmentsOk(appsOk);
+            setPartialErrorMsg(
+              derived.partialError
+                ? 'Some secondary clinical summary sources could not be loaded. Unavailable fields are marked accordingly.'
+                : ''
+            );
           }
         } catch (fetchErr) {
           console.error("Secondary profile data error:", fetchErr);
@@ -210,7 +165,18 @@ const Profile = () => {
   }, [formData.dob]);
 
   // Format Patient ID from authenticated user ID
-  const patientId = `PAT-${String(user?.id || 2).padStart(6, '0')}`;
+  const patientId = formatPatientId(user?.id);
+  const careTeamDisplay = useMemo(
+    () =>
+      deriveCareTeamDisplay({
+        primaryDoctorInfo,
+        formPrimaryDoctor: formData.primaryDoctor,
+        formPrimaryDepartment: formData.primaryDepartment,
+        preferredHospital: formData.preferredHospital,
+        appointmentsOk
+      }),
+    [primaryDoctorInfo, formData.primaryDoctor, formData.primaryDepartment, formData.preferredHospital, appointmentsOk]
+  );
 
   // Form Field Change Handler
   const handleInputChange = (field, value) => {
@@ -320,7 +286,7 @@ const Profile = () => {
         // Fetch refreshed activity logs
         try {
           const actRes = await api.get('/users/me/activity');
-          if (actRes.data) setActivityLogs(actRes.data);
+          if (actRes.data) setActivityState({ available: true, items: actRes.data });
         } catch {
           // ignore secondary fail
         }
@@ -419,6 +385,18 @@ const Profile = () => {
           </div>
         )}
 
+        {partialErrorMsg && (
+          <div className="p-3.5 bg-amber-50/90 border border-amber-200 rounded-xl flex items-center justify-between gap-3 text-xs font-medium text-amber-900 shadow-xs">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+              <span>{partialErrorMsg}</span>
+            </div>
+            <button onClick={() => setPartialErrorMsg('')} className="text-amber-700 hover:text-amber-900 p-1 cursor-pointer">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {/* 1. PATIENT IDENTITY HEADER */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs relative overflow-hidden">
           {/* Top medical accent bar */}
@@ -460,11 +438,15 @@ const Profile = () => {
                     {patientId}
                   </span>
                   <span>•</span>
-                  <span>Blood: <strong className="text-rose-600">{formData.bloodGroup}</strong></span>
+                  <span>Blood: <strong className={formData.bloodGroup ? 'text-rose-600' : 'text-slate-400'}>{formData.bloodGroup || 'Not recorded'}</strong></span>
                   <span>•</span>
                   <span>Age: <strong className="text-slate-800">{patientAge}</strong></span>
                   <span>•</span>
-                  <span className="text-slate-400">Member since {user?.created_at ? new Date(user.created_at).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '2026'}</span>
+                  <span className="text-slate-400">
+                    {user?.created_at
+                      ? `Member since ${new Date(user.created_at).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`
+                      : 'Member since Unavailable'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -699,6 +681,7 @@ const Profile = () => {
                       onChange={(e) => handleInputChange('gender', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 focus:border-[#0F9D8A] rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:outline-none transition-all"
                     >
+                      <option value="">Not specified</option>
                       <option value="Male">Male</option>
                       <option value="Female">Female</option>
                       <option value="Other">Other</option>
@@ -706,7 +689,7 @@ const Profile = () => {
                     </select>
                   ) : (
                     <div className="p-2.5 bg-slate-50/60 border border-slate-100 rounded-xl text-xs font-bold text-slate-800">
-                      {formData.gender}
+                      {formData.gender || <span className="text-slate-400 italic">Not specified</span>}
                     </div>
                   )}
                 </div>
@@ -722,16 +705,19 @@ const Profile = () => {
                       onChange={(e) => handleInputChange('bloodGroup', e.target.value)}
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 focus:border-[#0F9D8A] rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:outline-none transition-all"
                     >
+                      <option value="">Select blood group</option>
                       {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map((bg) => (
                         <option key={bg} value={bg}>{bg}</option>
                       ))}
                     </select>
                   ) : (
                     <div className="p-2.5 bg-slate-50/60 border border-slate-100 rounded-xl text-xs font-bold text-rose-700 flex items-center justify-between">
-                      <span>{formData.bloodGroup}</span>
-                      <span className="text-[10px] font-bold uppercase text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
-                        Emergency Critical
-                      </span>
+                      <span>{formData.bloodGroup || <span className="text-slate-400 italic font-normal">Not recorded</span>}</span>
+                      {formData.bloodGroup && (
+                        <span className="text-[10px] font-bold uppercase text-rose-600 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                          Emergency Critical
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1038,8 +1024,8 @@ const Profile = () => {
                     <p className="text-[11px] text-slate-400">Allergies, chronic conditions, and surgical background.</p>
                   </div>
                 </div>
-                <span className="text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
-                  Clinician Verified
+                <span className="text-[10px] font-bold text-slate-500 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded">
+                  Patient / EMR Record
                 </span>
               </div>
 
@@ -1059,7 +1045,7 @@ const Profile = () => {
                     />
                   ) : (
                     <div className="p-2.5 bg-slate-50/60 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800">
-                      {formData.allergies || 'No known drug allergies (NKDA)'}
+                      {formData.allergies || <span className="text-slate-400 italic font-normal">Not recorded</span>}
                     </div>
                   )}
                 </div>
@@ -1079,7 +1065,7 @@ const Profile = () => {
                     />
                   ) : (
                     <div className="p-2.5 bg-slate-50/60 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800">
-                      {formData.medications || 'None currently prescribed'}
+                      {formData.medications || <span className="text-slate-400 italic font-normal">Not recorded</span>}
                     </div>
                   )}
                 </div>
@@ -1099,7 +1085,7 @@ const Profile = () => {
                     />
                   ) : (
                     <div className="p-2.5 bg-slate-50/60 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800">
-                      {formData.conditions || 'None reported'}
+                      {formData.conditions || <span className="text-slate-400 italic font-normal">Not recorded</span>}
                     </div>
                   )}
                 </div>
@@ -1119,7 +1105,7 @@ const Profile = () => {
                     />
                   ) : (
                     <div className="p-2.5 bg-slate-50/60 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800">
-                      {formData.surgeries || 'None'}
+                      {formData.surgeries || <span className="text-slate-400 italic font-normal">Not recorded</span>}
                     </div>
                   )}
                 </div>
@@ -1139,7 +1125,7 @@ const Profile = () => {
                     />
                   ) : (
                     <div className="p-2.5 bg-slate-50/60 border border-slate-100 rounded-xl text-xs font-semibold text-slate-800">
-                      {formData.familyHistory || 'No chronic hereditary conditions'}
+                      {formData.familyHistory || <span className="text-slate-400 italic font-normal">Not recorded</span>}
                     </div>
                   )}
                 </div>
@@ -1167,10 +1153,14 @@ const Profile = () => {
                 >
                   <div className="flex items-center justify-between">
                     <FileText size={16} className="text-[#0F9D8A] group-hover:scale-110 transition-transform" />
-                    <span className="text-lg font-black text-slate-900">{summaryStats.reportsCount}</span>
+                    <span className={`text-lg font-black ${summaryStats.reportsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
+                      {summaryStats.reportsCount ?? '---'}
+                    </span>
                   </div>
                   <div className="text-[11px] font-bold text-slate-700 mt-1">Medical Reports</div>
-                  <div className="text-[10px] text-slate-400">View lab results →</div>
+                  <div className="text-[10px] text-slate-400">
+                    {summaryStats.reportsCount === null ? 'Unavailable' : 'View lab results →'}
+                  </div>
                 </Link>
 
                 <Link
@@ -1179,10 +1169,14 @@ const Profile = () => {
                 >
                   <div className="flex items-center justify-between">
                     <Calendar size={16} className="text-sky-600 group-hover:scale-110 transition-transform" />
-                    <span className="text-lg font-black text-slate-900">{summaryStats.appointmentsCount}</span>
+                    <span className={`text-lg font-black ${summaryStats.appointmentsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
+                      {summaryStats.appointmentsCount ?? '---'}
+                    </span>
                   </div>
                   <div className="text-[11px] font-bold text-slate-700 mt-1">Appointments</div>
-                  <div className="text-[10px] text-slate-400">Consultations →</div>
+                  <div className="text-[10px] text-slate-400">
+                    {summaryStats.appointmentsCount === null ? 'Unavailable' : 'Consultations →'}
+                  </div>
                 </Link>
 
                 <Link
@@ -1191,10 +1185,14 @@ const Profile = () => {
                 >
                   <div className="flex items-center justify-between">
                     <Sparkles size={16} className="text-purple-600 group-hover:scale-110 transition-transform" />
-                    <span className="text-lg font-black text-slate-900">{summaryStats.aiAssessmentsCount}</span>
+                    <span className={`text-lg font-black ${summaryStats.aiAssessmentsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
+                      {summaryStats.aiAssessmentsCount ?? '---'}
+                    </span>
                   </div>
                   <div className="text-[11px] font-bold text-slate-700 mt-1">AI Assessments</div>
-                  <div className="text-[10px] text-slate-400">Risk profiles →</div>
+                  <div className="text-[10px] text-slate-400">
+                    {summaryStats.aiAssessmentsCount === null ? 'Unavailable' : 'Risk profiles →'}
+                  </div>
                 </Link>
 
                 <Link
@@ -1203,10 +1201,14 @@ const Profile = () => {
                 >
                   <div className="flex items-center justify-between">
                     <Stethoscope size={16} className="text-indigo-600 group-hover:scale-110 transition-transform" />
-                    <span className="text-lg font-black text-slate-900">{summaryStats.doctorsCount}</span>
+                    <span className={`text-lg font-black ${summaryStats.doctorsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
+                      {summaryStats.doctorsCount ?? '---'}
+                    </span>
                   </div>
                   <div className="text-[11px] font-bold text-slate-700 mt-1">Care Doctors</div>
-                  <div className="text-[10px] text-slate-400">Directory →</div>
+                  <div className="text-[10px] text-slate-400">
+                    {summaryStats.doctorsCount === null ? 'Unavailable' : 'Directory →'}
+                  </div>
                 </Link>
               </div>
             </div>
@@ -1220,27 +1222,33 @@ const Profile = () => {
                     My Care Team
                   </h3>
                 </div>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                  Assigned
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                  careTeamDisplay.status === 'assigned'
+                    ? 'text-emerald-700 bg-emerald-50'
+                    : 'text-slate-500 bg-slate-100'
+                }`}>
+                  {careTeamDisplay.badgeText}
                 </span>
               </div>
 
               <div className="p-3.5 bg-gradient-to-br from-teal-50/50 to-slate-50 border border-teal-100 rounded-xl space-y-2">
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="text-xs font-bold text-slate-900">
-                      {primaryDoctorInfo?.name || formData.primaryDoctor || 'Dr. Aarav Shah'}
+                    <h4 className={`text-xs font-bold ${careTeamDisplay.name ? 'text-slate-900' : 'text-slate-500'}`}>
+                      {careTeamDisplay.name || 'No primary doctor assigned'}
                     </h4>
                     <p className="text-[11px] font-semibold text-teal-800">
-                      {primaryDoctorInfo?.specialization || 'Cardiology & Internal Medicine'}
+                      {careTeamDisplay.roleLabel}
                     </p>
                     <p className="text-[10px] text-slate-400">
-                      {formData.preferredHospital || 'MediNexus Hospital'}
+                      {careTeamDisplay.hospital}
                     </p>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 bg-white border border-teal-200 text-teal-800 rounded-md">
-                    Primary
-                  </span>
+                  {careTeamDisplay.name && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 bg-white border border-teal-200 text-teal-800 rounded-md">
+                      Primary
+                    </span>
+                  )}
                 </div>
 
                 <div className="pt-2 flex items-center gap-2 border-t border-teal-100/60">
@@ -1324,35 +1332,22 @@ const Profile = () => {
               </div>
 
               <div className="space-y-3">
-                {activityLogs && activityLogs.length > 0 ? (
-                  activityLogs.slice(0, 4).map((act, i) => (
+                {!activityState.available ? (
+                  <p className="text-xs text-slate-400 italic">Unable to load profile activity log.</p>
+                ) : activityState.items.length > 0 ? (
+                  activityState.items.slice(0, 4).map((act, i) => (
                     <div key={act.id || i} className="flex items-start gap-2.5 text-xs">
                       <div className="w-2 h-2 rounded-full bg-teal-500 mt-1.5 shrink-0" />
                       <div className="flex-1">
                         <div className="font-bold text-slate-800">{act.action}</div>
                         <div className="text-[10px] text-slate-400">
-                          {act.timestamp ? new Date(act.timestamp).toLocaleDateString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Recent'}
+                          {act.timestamp ? new Date(act.timestamp).toLocaleDateString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Timestamp unavailable'}
                         </div>
                       </div>
                     </div>
                   ))
                 ) : (
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex items-start gap-2.5">
-                      <div className="w-2 h-2 rounded-full bg-teal-500 mt-1.5 shrink-0" />
-                      <div>
-                        <div className="font-bold text-slate-800">Electronic Medical Record Active</div>
-                        <div className="text-[10px] text-slate-400">Synchronized with Hospital EHR</div>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2.5">
-                      <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" />
-                      <div>
-                        <div className="font-bold text-slate-800">Account Identity Verified</div>
-                        <div className="text-[10px] text-slate-400">Two-Factor Authentication Confirmed</div>
-                      </div>
-                    </div>
-                  </div>
+                  <p className="text-xs text-slate-400 italic">No profile activity recorded yet.</p>
                 )}
               </div>
             </div>

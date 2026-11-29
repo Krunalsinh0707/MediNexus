@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  UserCheck, Stethoscope, Building, Calendar, Search, 
-  Award, Clock, CheckCircle2, ChevronRight, Filter, ShieldCheck
+import {
+  UserCheck, Building, Calendar, Search, Award
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getAllDoctors, getDepartments } from '../../services/hospitalService';
+import { deriveDoctorCredentials } from '../../components/clinicalDisplayHelpers';
 
 const DoctorsPage = () => {
   const navigate = useNavigate();
@@ -35,7 +35,7 @@ const DoctorsPage = () => {
 
   const filteredDoctors = doctors.filter((doc) => {
     const matchesDept = selectedDept === 'ALL' || String(doc.department_id) === String(selectedDept);
-    const matchesSearch = 
+    const matchesSearch =
       doc.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       doc.specialization?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       doc.department_name?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -88,11 +88,10 @@ const DoctorsPage = () => {
             <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 custom-scrollbar">
               <button
                 onClick={() => setSelectedDept('ALL')}
-                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors shrink-0 ${
-                  selectedDept === 'ALL'
+                className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors shrink-0 ${selectedDept === 'ALL'
                     ? 'bg-slate-900 text-white'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
-                }`}
+                  }`}
               >
                 All Specialties ({doctors.length})
               </button>
@@ -100,11 +99,10 @@ const DoctorsPage = () => {
                 <button
                   key={d.id}
                   onClick={() => setSelectedDept(String(d.id))}
-                  className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors shrink-0 ${
-                    String(selectedDept) === String(d.id)
+                  className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors shrink-0 ${String(selectedDept) === String(d.id)
                       ? 'bg-slate-900 text-white'
                       : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'
-                  }`}
+                    }`}
                 >
                   {d.name}
                 </button>
@@ -147,62 +145,68 @@ const DoctorsPage = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredDoctors.map((doc) => (
-              <div
-                key={doc.id}
-                className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between space-y-4 hover:border-slate-300 transition-colors"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-lg bg-teal-50 text-[#0F9D8A] font-bold text-sm flex items-center justify-center border border-teal-100">
-                        Dr
+            {filteredDoctors.map((doc) => {
+              const credentials = deriveDoctorCredentials(doc);
+              return (
+                <div
+                  key={doc.id}
+                  className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col justify-between space-y-4 hover:border-slate-300 transition-colors"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-lg bg-teal-50 text-[#0F9D8A] font-bold text-sm flex items-center justify-center border border-teal-100">
+                          Dr
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-bold text-slate-900">{doc.full_name || 'Clinician'}</h3>
+                          <p className="text-xs font-medium text-[#0F9D8A]">{doc.specialization || 'Specialization unavailable'}</p>
+                        </div>
                       </div>
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900">{doc.full_name}</h3>
-                        <p className="text-xs font-medium text-[#0F9D8A]">{doc.specialization}</p>
-                      </div>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${doc.status
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-50 text-slate-500 border-slate-200'
+                        }`}>
+                        {doc.status || 'Status unavailable'}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      {doc.status || 'Active'}
-                    </span>
+
+                    <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 space-y-1 text-xs">
+                      <div className="flex items-center gap-1.5 text-slate-600 font-medium">
+                        <Building size={13} className="text-slate-400" />
+                        <span>{doc.department_name || 'Department unavailable'}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-slate-600 font-medium">
+                        <Award size={13} className="text-slate-400" />
+                        <span>{credentials.summaryText}</span>
+                      </div>
+                      {doc.license_number && (
+                        <div className="text-[11px] text-slate-400 font-mono">
+                          Reg ID: {doc.license_number}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 space-y-1 text-xs">
-                    <div className="flex items-center gap-1.5 text-slate-600 font-medium">
-                      <Building size={13} className="text-slate-400" />
-                      <span>{doc.department_name || 'Hospital Staff'}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-slate-600 font-medium">
-                      <Award size={13} className="text-slate-400" />
-                      <span>{doc.qualification || 'MBBS, MD'} • {doc.experience_years || 5} yrs clinical exp</span>
-                    </div>
-                    {doc.license_number && (
-                      <div className="text-[11px] text-slate-400 font-mono">
-                        Reg ID: {doc.license_number}
-                      </div>
-                    )}
+                  <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                    <button
+                      onClick={() => navigate('/appointments', { state: { doctorId: doc.id, departmentId: doc.department_id } })}
+                      className="flex-1 py-2 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1"
+                    >
+                      <Calendar size={13} />
+                      <span>Book Consultation</span>
+                    </button>
+                    <button
+                      onClick={() => navigate(`/departments`)}
+                      className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
+                      title="View department details"
+                    >
+                      Department
+                    </button>
                   </div>
                 </div>
-
-                <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
-                  <button
-                    onClick={() => navigate('/appointments', { state: { doctorId: doc.id, departmentId: doc.department_id } })}
-                    className="flex-1 py-2 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1"
-                  >
-                    <Calendar size={13} />
-                    <span>Book Consultation</span>
-                  </button>
-                  <button
-                    onClick={() => navigate(`/departments`)}
-                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
-                    title="View department details"
-                  >
-                    Department
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

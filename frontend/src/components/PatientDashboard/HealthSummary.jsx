@@ -8,7 +8,7 @@ const MetricCard = ({
   badgeText, 
   badgeType, 
   infoText, 
-  hasData = true 
+  hasData = false
 }) => {
   // Badge styling based on clinical severity
   const getBadgeStyle = (type) => {
@@ -48,7 +48,7 @@ const MetricCard = ({
           </span>
         ) : (
           <span className="px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider rounded-md bg-slate-100 text-slate-400 border border-slate-200">
-            NO DATA
+            UNAVAILABLE
           </span>
         )}
       </div>
@@ -68,7 +68,7 @@ const MetricCard = ({
           </div>
         ) : (
           <div className="text-sm font-medium text-slate-400 italic py-1">
-            No recent reading
+            Unavailable
           </div>
         )}
       </div>
@@ -105,44 +105,44 @@ const HealthSummary = ({ metrics }) => {
         <MetricCard
           label="Blood pressure"
           value={metrics?.bp?.value}
-          unit="mmHg"
-          badgeText={metrics?.bp?.badgeText || 'NORMAL'}
-          badgeType={metrics?.bp?.badgeType || 'normal'}
-          infoText={metrics?.bp?.infoText || 'Updated recently'}
-          hasData={metrics?.bp?.hasData}
+          unit={metrics?.bp?.unit || 'mmHg'}
+          badgeText={metrics?.bp?.badgeText || 'UNAVAILABLE'}
+          badgeType={metrics?.bp?.badgeType || 'unavailable'}
+          infoText={metrics?.bp?.infoText || 'No recent blood pressure reading'}
+          hasData={Boolean(metrics?.bp?.hasData)}
         />
 
         {/* 2. Fasting Glucose */}
         <MetricCard
           label="Fasting glucose"
           value={metrics?.glucose?.value}
-          unit="mg/dL"
-          badgeText={metrics?.glucose?.badgeText || 'NORMAL'}
-          badgeType={metrics?.glucose?.badgeType || 'normal'}
-          infoText={metrics?.glucose?.infoText || 'Fasting plasma level'}
-          hasData={metrics?.glucose?.hasData}
+          unit={metrics?.glucose?.unit || 'mg/dL'}
+          badgeText={metrics?.glucose?.badgeText || 'UNAVAILABLE'}
+          badgeType={metrics?.glucose?.badgeType || 'unavailable'}
+          infoText={metrics?.glucose?.infoText || 'No recent glucose reading'}
+          hasData={Boolean(metrics?.glucose?.hasData)}
         />
 
         {/* 3. Resting Heart Rate */}
         <MetricCard
           label="Resting heart rate"
           value={metrics?.heartRate?.value}
-          unit="bpm"
-          badgeText={metrics?.heartRate?.badgeText || 'NORMAL'}
-          badgeType={metrics?.heartRate?.badgeType || 'normal'}
-          infoText={metrics?.heartRate?.infoText || 'Regular rhythm'}
-          hasData={metrics?.heartRate?.hasData}
+          unit={metrics?.heartRate?.unit || 'bpm'}
+          badgeText={metrics?.heartRate?.badgeText || 'UNAVAILABLE'}
+          badgeType={metrics?.heartRate?.badgeType || 'unavailable'}
+          infoText={metrics?.heartRate?.infoText || 'No recent heart rate reading'}
+          hasData={Boolean(metrics?.heartRate?.hasData)}
         />
 
         {/* 4. Body Mass Index */}
         <MetricCard
           label="Body mass index"
           value={metrics?.bmi?.value}
-          unit="kg/m²"
-          badgeText={metrics?.bmi?.badgeText || 'HEALTHY'}
-          badgeType={metrics?.bmi?.badgeType || 'healthy'}
-          infoText={metrics?.bmi?.infoText || 'Healthy range 18.5 – 24.9'}
-          hasData={metrics?.bmi?.hasData}
+          unit={metrics?.bmi?.unit || 'kg/m²'}
+          badgeText={metrics?.bmi?.badgeText || 'UNAVAILABLE'}
+          badgeType={metrics?.bmi?.badgeType || 'unavailable'}
+          infoText={metrics?.bmi?.infoText || 'No recent BMI measurement'}
+          hasData={Boolean(metrics?.bmi?.hasData)}
         />
       </div>
     </section>

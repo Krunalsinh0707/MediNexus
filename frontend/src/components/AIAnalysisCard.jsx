@@ -1,22 +1,12 @@
 import React from 'react';
-import { Cpu, AlertTriangle, CheckCircle, AlertOctagon, Info } from 'lucide-react';
+import { Cpu, AlertTriangle } from 'lucide-react';
+import { deriveRiskBadgeState, parseModelProbability } from './clinicalDisplayHelpers';
 
 const AIAnalysisCard = ({ analysis, onSendDoctorReview }) => {
   if (!analysis) return null;
 
-  const getRiskBadge = (level) => {
-    switch (level?.toUpperCase()) {
-      case 'CRITICAL':
-      case 'HIGH':
-        return 'bg-rose-100 text-rose-700 border-rose-200';
-      case 'MODERATE':
-        return 'bg-amber-100 text-amber-700 border-amber-200';
-      default:
-        return 'bg-emerald-100 text-emerald-700 border-emerald-200';
-    }
-  };
-
-  const probPercent = Math.round((analysis.probability || 0.5) * 100);
+  const riskBadge = deriveRiskBadgeState(analysis.risk_level);
+  const prob = parseModelProbability(analysis.probability);
 
   return (
     <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm relative overflow-hidden">
@@ -42,24 +32,27 @@ const AIAnalysisCard = ({ analysis, onSendDoctorReview }) => {
           </div>
         </div>
 
-        <span className={`text-xs font-bold px-3 py-1.5 rounded-full border ${getRiskBadge(analysis.risk_level)}`}>
-          {analysis.risk_level || 'LOW'} RISK
+        <span className={`text-xs font-bold px-3 py-1.5 rounded-full border ${riskBadge.badgeClass}`}>
+          {riskBadge.label}
         </span>
       </div>
 
       <div className="space-y-4 my-4">
         <div>
           <div className="flex justify-between text-xs font-bold text-slate-600 mb-1">
-            <span>Risk Probability Confidence</span>
-            <span>{probPercent}%</span>
+            <span>Model Risk Probability</span>
+            <span className={prob.available ? 'text-slate-700' : 'text-slate-400'}>
+              {prob.available ? `${prob.percent}%` : 'Unavailable'}
+            </span>
           </div>
           <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-            <div
-              className={`h-full transition-all duration-500 ${
-                probPercent > 70 ? 'bg-rose-500' : probPercent > 40 ? 'bg-amber-500' : 'bg-emerald-500'
-              }`}
-              style={{ width: `${probPercent}%` }}
-            />
+            {prob.available && (
+              <div
+                className={`h-full transition-all duration-500 ${prob.percent > 70 ? 'bg-rose-500' : prob.percent > 40 ? 'bg-amber-500' : 'bg-emerald-500'
+                  }`}
+                style={{ width: `${prob.percent}%` }}
+              />
+            )}
           </div>
         </div>
 
