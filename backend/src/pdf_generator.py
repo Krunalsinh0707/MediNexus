@@ -1,9 +1,31 @@
 import io
-from datetime import datetime
+import math
+from numbers import Real
+from xml.sax.saxutils import escape
 from reportlab.lib.pagesizes import letter
 from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+
+
+def _available(value):
+    return str(value) if value is not None and str(value).strip() else "Unavailable"
+
+
+def _probability_display(value):
+    if isinstance(value, bool) or not isinstance(value, Real):
+        return "Unavailable"
+    number = float(value)
+    if not math.isfinite(number) or not 0 <= number <= 1:
+        return "Unavailable"
+    return f"{round(number * 100, 1)}%"
+
+
+def _risk_display(value):
+    if not isinstance(value, str):
+        return "Risk unspecified"
+    risk = value.strip().upper()
+    return risk if risk in {"LOW", "MODERATE", "HIGH", "CRITICAL"} else "Risk unspecified"
 
 def generate_pdf_report(report_type: str, report_data: dict, user_data: dict) -> bytes:
     buffer = io.BytesIO()
@@ -60,15 +82,16 @@ def generate_pdf_report(report_type: str, report_data: dict, user_data: dict) ->
     elements.append(HRFlowable(width="100%", thickness=2, color=colors.HexColor('#0F9D8A'), spaceBefore=8, spaceAfter=12))
 
     # 2. PATIENT INFORMATION TABLE
-    patient_name = user_data.get('full_name', 'Patient')
-    patient_email = user_data.get('email', 'N/A')
-    blood_group = user_data.get('blood_group', 'O+')
-    report_date = report_data.get('created_at', datetime.now().strftime("%Y-%m-%d %H:%M"))
+    patient_name = escape(_available(user_data.get('full_name')))
+    patient_email = escape(_available(user_data.get('email')))
+    blood_group = escape(_available(user_data.get('blood_group')))
+    report_date = escape(_available(report_data.get('created_at')))
+    report_id = escape(_available(report_data.get('id')))
     
     info_data = [
         [Paragraph(f"<b>Patient Name:</b> {patient_name}", body_style), Paragraph(f"<b>Report Date:</b> {str(report_date)[:16]}", body_style)],
         [Paragraph(f"<b>Email:</b> {patient_email}", body_style), Paragraph(f"<b>Blood Group:</b> {blood_group}", body_style)],
-        [Paragraph(f"<b>Assessment Type:</b> {report_type.upper()}", body_style), Paragraph(f"<b>Report ID:</b> #HA-{report_data.get('id', '001')}", body_style)]
+        [Paragraph(f"<b>Assessment Type:</b> {escape(report_type.upper())}", body_style), Paragraph(f"<b>Report ID:</b> {report_id}", body_style)]
     ]
     
     info_table = Table(info_data, colWidths=[270, 270])
@@ -84,14 +107,17 @@ def generate_pdf_report(report_type: str, report_data: dict, user_data: dict) ->
     # 3. DIAGNOSTIC FINDINGS & ML INSIGHTS
     elements.append(Paragraph("Diagnostic Summary & Neural ML Insights", section_style))
     
-    prediction = report_data.get('prediction') or report_data.get('diabetes_prediction') or 'Analysis Complete'
-    prob_val = report_data.get('probability') or 0.85
-    prob_pct = f"{round(float(prob_val) * 100, 1)}%" if float(prob_val) <= 1.0 else f"{prob_val}%"
-    risk_level = report_data.get('risk_level') or ('High' if 'high' in str(prediction).lower() or 'positive' in str(prediction).lower() else 'Low')
+    prediction = next((report_data[key] for key in (
+        'prediction', 'diabetes_prediction', 'heart_disease_prediction',
+        'hypertension_prediction') if report_data.get(key) is not None
+        and str(report_data[key]).strip()), None)
+    prediction_text = _available(prediction)
+    prob_pct = _probability_display(report_data.get('probability'))
+    risk_level = _risk_display(report_data.get('risk_level'))
 
     findings_data = [
-        ["Diagnostic Vector", "Inference Finding", "Model Confidence", "Stratified Risk"],
-        [report_type.capitalize(), str(prediction), prob_pct, str(risk_level)]
+        ["Diagnostic Vector", "Inference Finding", Paragraph("Model Risk Probability", body_style), "Stratified Risk"],
+        [report_type.capitalize(), prediction_text, prob_pct, risk_level]
     ]
 
     findings_table = Table(findings_data, colWidths=[135, 150, 125, 130])
@@ -110,9 +136,7 @@ def generate_pdf_report(report_type: str, report_data: dict, user_data: dict) ->
 
     # 4. CLINICAL ADVICE / EXPLANATION
     elements.append(Paragraph("Clinical Advice & Recommendations", section_style))
-    advice_text = "Based on your biometric parameters, your clinical vectors demonstrate stable physiological patterns. Maintain a balanced diet, adequate hydration, and regular exercise."
-    if "high" in str(risk_level).lower() or "positive" in str(prediction).lower():
-        advice_text = "High-risk physiological markers detected. We strongly advise scheduling a clinical consultation with your primary physician or a specialist for comprehensive evaluation."
+    advice_text = "Consult a qualified clinician to interpret the recorded findings in clinical context."
         
     elements.append(Paragraph(advice_text, body_style))
     elements.append(Spacer(1, 20))

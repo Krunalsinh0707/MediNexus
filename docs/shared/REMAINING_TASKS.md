@@ -271,13 +271,13 @@ Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 dep
 
 ## BE-005 — Clinical PDF data integrity
 
-- **Priority / owner / status:** P0 / Codex / NOT_STARTED.
+- **Priority / owner / status:** P0 / Codex / UNIT_VERIFIED (PDF text extraction only; live API/database verification pending).
 - **Problem / source evidence:** `backend/src/pdf_generator.py:88` falls back to `0.85` (`report_data.get('probability') or 0.85`), line 90 fabricates `'Low'` risk fallback when `risk_level` is missing, and line 93 labels probability as `'Model Confidence'`.
 - **Files / dependencies:** `backend/src/pdf_generator.py`; targeted backend PDF tests (`backend/tests/`). Depends on: DOC-001.
 - **Implementation / out of scope:** Preserve valid zero probabilities; reject missing, malformed, and out-of-range probabilities; remove fabricated risk classifications; use accurate model probability terminology; display unavailable when information is missing; inspect directly related PDF clinical fallbacks. Exclude: Do not use real patient data; do not modify unrelated PDF layout unless required for missing-data display.
 - **Acceptance / required tests:** Targeted regression tests added and passing; synthetic PDF output generated and inspected with no fabricated clinical values.
 - **Verification level / handoff:** UNIT_VERIFIED target; update `BACKEND_HANDOFF.md`, `KNOWN_ISSUES.md` (`KI-016`), and `TEST_RESULTS.md`.
-- **Blockers / completion evidence:** None; ready for Codex assignment after checkpoint.
+- **Blockers / completion evidence:** 14 synthetic PDF tests passed with extracted-text assertions; 32 existing appointment tests passed. No database, live API, or visual PDF verification.
 
 ## INT-003 — PACS integration
 

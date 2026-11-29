@@ -4,6 +4,14 @@ Purpose: concise chronological record of agent-coordinated changes. Owner: ChatG
 
 Entries are newest first. For each future entry record date, task ID, agent, summary, affected files, API changes, database changes, exact test run ID/result, limits, related ADR and remaining issue IDs. Do not infer deployment from a source change.
 
+## 2026-11-29 — BE-005 — Clinical PDF data integrity
+
+- **Change:** Removed fabricated probability, Low risk, patient blood group, report time/ID, analysis-complete finding, and reassuring advice from the legacy PDF generator. Preserved recorded values, including zero probability, and labeled it Model Risk Probability.
+- **Affected files:** `backend/src/pdf_generator.py`, `backend/tests/test_pdf_generator.py`, and BE-005 shared documentation.
+- **API / database changes:** None; existing PDF endpoint and authorization query preserved.
+- **Test results:** BE-005-UNIT: 14 synthetic PDF tests and 32 existing appointment tests passed; extracted PDF text checked. `git diff --check` passed.
+- **Limitations:** No database, live API, or visual PDF verification. KI-016/R-12 remain partially mitigated pending E2E evidence.
+
 ## 2026-11-29 — CHECKPOINT-002 — Repository backup, BE-005 registration & Git checkpoint
 
 - **Change:** Created verified local source/metadata backup outside repository root, registered `BE-005` (P0 Clinical PDF data integrity for `backend/src/pdf_generator.py`), corrected trailing whitespace in `HealthSummary.jsx:11`, and organized accumulated working-tree changes into dependency-ordered local Git checkpoint commits.

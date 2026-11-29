@@ -4,6 +4,16 @@ Purpose: persistent Codex-to-Antigravity backend handoff. Owner: Codex; coordina
 
 ## Current state
 
+BE-005 is UNIT_VERIFIED for the legacy `/reports/pdf/{report_type}/{report_id}` generator. It now treats probability as a nullable finite real in `[0, 1]`, preserves zero, displays invalid/missing values as unavailable, and never derives risk from predictions. Missing patient/report metadata and clinical findings are shown as unavailable. No route, schema, database, or frontend changes were made. Synthetic PDF text extraction passed; live endpoint and visual layout remain NOT_VERIFIED.
+
+## Handoff BE-H005
+
+- **Date / task / from / to / status:** 2026-11-29 / BE-005 / Codex / Antigravity & coordinator / UNIT_VERIFIED.
+- **Files:** `backend/src/pdf_generator.py`, `backend/tests/test_pdf_generator.py`.
+- **API contract:** Existing PDF endpoint and access query unchanged; display semantics corrected. Probability is risk probability, not confidence.
+- **Evidence:** `HMS_DATABASE_URL` cleared; `python -m pytest -q tests/test_pdf_generator.py tests/test_appointment_scheduling.py` from `backend/`: 46 passed (14 PDF, 32 appointment). Synthetic PDFs inspected by pdfplumber text extraction only.
+- **Limits:** No PostgreSQL, live API, real patient data, or visual PDF review.
+
 API modules for patient, appointment, encounter, clinical orders and departments are registered in `src/api.py`. Shared appointment booking/rescheduling and a source migration for a slot guard exist in the working tree; installed state is NOT_VERIFIED. Chat cancellation action avoids an independent commit, but its error path calls rollback on the caller's session after orchestration has flushed work. The exact request-level outcome needs focused mock and PostgreSQL verification at separate authorization levels.
 
 | Item | State | Evidence / next action |
