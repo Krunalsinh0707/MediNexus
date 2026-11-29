@@ -28,19 +28,19 @@ Purpose: distinguish approved decisions from proposals and record their conseque
 
 ## ADR-004 — Explicit request-level transaction ownership
 
-- **Date / status / approval:** 2026-11-28 / Proposed; safety objective, not blanket proof that current code complies.
-- **Context / problem:** Nested rollback in chat cancellation can disturb caller-owned flushed records.
-- **Options / decision:** Action-level commit/rollback or request owner. Proposed: orchestration/request owner commits or rolls back complete booking/cancellation/audit work; nested service raises safe errors without owning outer rollback.
-- **Rationale / consequences / risks:** Atomicity; external notifications need separate boundary/outbox design. No changes approved by this ADR alone.
-- **Affected modules / tasks:** Chat, appointment, audit; BE-001, INT-001.
+- **Date / status / approval:** 2026-11-28 / Implemented at source & unit-verified (BE-001); persisted PostgreSQL atomicity pending (`QA-009`, `DB-002`).
+- **Context / problem:** Nested rollback in chat cancellation could disturb caller-owned flushed records; nested report-review commits and early initial-message commits broke request atomicity.
+- **Options / decision:** Action-level commit/rollback vs. request owner. `process_patient_message()` and `create_conversation()` (when an initial message is supplied) own a single commit/rollback boundary for incoming message, clinical action, DB-backed notifications, audit records, and assistant reply. Expected business rejections (ownership, state, linked-encounter, scheduling conflicts) return safe failure replies and commit the chat/audit record; unexpected infrastructure/DB failures propagate to the owner for rollback and surface as server errors.
+- **Rationale / consequences / risks:** Preserves request-level atomicity for DB-backed rows; rollback does not prove the outcome of an ambiguous commit failure, and any future external notification dispatch needs an outbox/delivery contract.
+- **Affected modules / tasks:** Chat, appointment, audit; BE-001 (`UNIT_VERIFIED`), QA-009, DB-002, INT-001.
 
 ## ADR-005 — No fabricated patient-facing clinical data
 
-- **Date / status / approval:** 2026-11-28 / Accepted / explicit DOC-001 safety rule.
-- **Context / problem:** Dashboard source contains fallback measurements, simulated trends and artificial confidence.
+- **Date / status / approval:** 2026-11-28 / Accepted; implemented in `PatientDashboard`/`useDashboard` (`FE-001` `UNIT_VERIFIED`), sibling dashboards pending (`FE-003`), live browser verification pending (`QA-010`).
+- **Context / problem:** Dashboard source contained fallback measurements, estimated diastolic BP, simulated trends, artificial confidence, and fabricated activities.
 - **Options / decision:** Fabricated defaults or unavailable states; render unavailable unless source-backed, preserving unit/time/provenance.
-- **Rationale / consequences / risks:** Prevents false clinical impression; UI needs intentional empty states.
-- **Affected modules / tasks:** Patient dashboard; FE-001.
+- **Rationale / consequences / risks:** Prevents false clinical impression; UI needs intentional empty/unavailable states across all dashboard consumers (`FE-003`).
+- **Affected modules / tasks:** Patient dashboard (`FE-001`), sibling dashboards (`FE-003`), browser E2E (`QA-010`).
 
 ## ADR-006 — Pharmacy dispensing safety boundary
 

@@ -4,8 +4,8 @@ Purpose: order work by dependency without inventing dates. Owner: project coordi
 
 | Phase | Objective and task IDs | Agents / parallelism | Entry → exit and proof | Risk / release blocker |
 |---|---|---|---|---|
-| 0. Documentation/protection | DOC-001, ARCH-001 initial scope | Coordinator; agents inspect own trees | Current source and Git baseline → 21 linked docs, no source edits, reviewed scope decisions | Concurrent docs changes, stale assumptions |
-| 1. Safety/transactions | FE-001, BE-001, QA-001 | FE-001 and BE-001 can run in parallel in separate owned files; QA-001 follows contract changes | Source-confirmed defects → no fabricated clinical readings and one request transaction; targeted mocks then approved persisted proof | Patient-facing false values; partial commit |
+| 0. Documentation/protection | DOC-001, DOC-002 (`cdf18e1`), DOC-003, ARCH-001 initial scope | Coordinator; agents inspect own trees | Current source and Git baseline → 21 linked docs committed (`cdf18e1`) and reconciled (`DOC-003`), reviewed scope decisions | Concurrent docs changes, stale assumptions |
+| 1. Safety/transactions | FE-001 (`UNIT_VERIFIED`), BE-001 (`UNIT_VERIFIED`), FE-003 (`NOT_STARTED`), DB-002, QA-009, QA-010, QA-001 | FE-003 immediate next (Antigravity); Git checkpoint/backup, DB-002, QA-009, QA-010 follow | Source-confirmed defects → `FE-001`/`BE-001` unit-verified; Phase 1 **not complete** until `FE-003`, `DB-002`, `QA-009`, and `QA-010` verify sibling dashboards, persisted DB transactions, and live browser/API behavior | Sibling dashboard fabrication (`FE-003`); unverified persisted DB atomicity (`QA-009`) and live browser display (`QA-010`) |
 | 2. Appointments | BE-002 → FE-002 → INT-001 | Backend contract precedes frontend; independent UI design may start early | Stable appointment contract → booking/cancel/reschedule and linked-encounter/409 E2E proof | Concurrency and stale status |
 | 3. Core clinical integration | INT-002, QA-002, QA-003, DB-001 | Lab/radiology verification can proceed separately after fixture and schema approval | Registered synthetic patient → visit/order/specialist result/reader, revision and rollback proof | Patient privacy, migration drift |
 | 4. Departments | QA-004 through QA-008 | Independent module QA may run in parallel on isolated fixtures; cross-module handoffs sequential | Approved staff/department setup → inpatient, nursing, inventory, workforce, finance, reports verified | Bed/stock races, role leakage, manual finance claims |
@@ -14,9 +14,13 @@ Purpose: order work by dependency without inventing dates. Owner: project coordi
 
 ```mermaid
 flowchart LR
-  DOC[DOC-001 baseline] --> A[ARCH-001 release scope]
-  DOC --> FE[FE-001 clinical display]
-  DOC --> BE[BE-001 transaction owner]
+  DOC[DOC-001/002/003] --> A[ARCH-001 release scope]
+  DOC --> FE[FE-001 UNIT_VERIFIED]
+  FE --> FE3[FE-003 sibling dashboards]
+  FE3 --> QA10[QA-010 browser/API E2E]
+  DOC --> BE[BE-001 UNIT_VERIFIED]
+  BE --> DB2[DB-002 disposable PG]
+  DB2 --> QA9[QA-009 persisted tx proof]
   BE --> BE2[BE-002 appointment contract]
   BE2 --> FE2[FE-002 patient controls]
   FE2 --> INT1[INT-001 appointment E2E]

@@ -14,25 +14,64 @@ Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 dep
 - **Verification level / handoff:** SOURCE_INSPECTED; update All agents read docs/shared/README.md.
 - **Blockers / completion evidence:** None. Close only with 21 files and validation commands recorded.
 
+## DOC-002 — Shared documentation Git checkpoint
+
+- **Priority / owner / status:** P0 / Antigravity / IMPLEMENTED (`cdf18e13f5c483c74927cab7055ab2260bca25af`).
+- **Problem / source evidence:** DOC-001 documentation needed an isolated commit checkpoint without mixing uncommitted application changes.
+- **Files / dependencies:** `AGENTS.md; frontend/AGENTS.md; backend/AGENTS.md; docs/shared/*` (21 files). Depends on: DOC-001.
+- **Acceptance / completion evidence:** Committed at `cdf18e13f5c483c74927cab7055ab2260bca25af` (`docs: establish shared multi-agent development documentation`); `git diff --cached --check` passed.
+
+## DOC-003 — Reconcile FE-001 and BE-001 completion
+
+- **Priority / owner / status:** P0 / ChatGPT coordinator / IN_PROGRESS (current reconciliation task).
+- **Files / dependencies:** `docs/shared/*` (reconciled from `FRONTEND_HANDOFF.md` and `BACKEND_HANDOFF.md` on `cdf18e1` baseline). Depends on: DOC-002, FE-001, BE-001.
+- **Acceptance / completion evidence:** Reconciles FE-001 and BE-001 as `UNIT_VERIFIED`, registers `FE-003`, `DB-002`, `QA-009`, and `QA-010`, and updates sequence without modifying application source or running tests.
+
 ## FE-001 — Remove fabricated clinical dashboard data
 
-- **Priority / owner / status:** P0 / Antigravity / NOT_STARTED.
-- **Problem / source evidence:** Missing data can appear as measurements, trends and confidence. Evidence: `frontend/src/pages/patient/PatientDashboard.jsx:89; frontend/src/hooks/useDashboard.js:125`.
-- **Files / dependencies:** `frontend/src/pages/patient/PatientDashboard.jsx; frontend/src/hooks/useDashboard.js; related components`. Depends on: DOC-001.
-- **Implementation / out of scope:** Replace fixed values with unavailable states; preserve source/time/units. Exclude: No backend API invention or unrelated redesign.
-- **Acceptance / required tests:** No fabricated readings, predictions or advice when data absent. Tests: Focused Node/frontend tests for empty, partial, real data.
-- **Verification level / handoff:** UNIT_VERIFIED target; E2E pending; update FRONTEND_HANDOFF and clinical safety.
-- **Blockers / completion evidence:** Backend provenance contract may need clarification. Close only with Diff, tests, screenshots/behavior evidence.
+- **Priority / owner / status:** P0 / Antigravity / UNIT_VERIFIED (live browser/API E2E pending in QA-010).
+- **Problem / source evidence:** Missing data could appear as measurements, estimated diastolic BP, simulated trends, artificial confidence scores, and fabricated activities. Evidence: `frontend/src/pages/patient/PatientDashboard.jsx; frontend/src/hooks/useDashboard.js`.
+- **Files / dependencies:** `frontend/src/pages/patient/PatientDashboard.jsx; frontend/src/pages/patient/patientDashboardModel.js; frontend/src/pages/patient/patientDashboard.test.js; frontend/src/hooks/useDashboard.js; frontend/src/components/PatientDashboard/{HealthSummary,HealthTrendChart,PriorityFocus,RecentActivity}.jsx`. Depends on: DOC-001.
+- **Implementation / out of scope:** Removed fabricated measurements, `0.67 * systolic` diastolic estimation, simulated trends, artificial confidence scores, and fake activity entries; added explicit unavailable/empty/error/partial states preserving real values, units, timestamps, and provenance. Backend endpoints do not currently provide BMI, separate diastolic BP (unless present), or multi-point HR/BMI trend series.
+- **Acceptance / required tests:** 4/4 targeted regression tests (`node --test`), `vite build`, and targeted `eslint` passed. Live browser/API E2E tracked in `QA-010`.
+- **Verification level / handoff:** UNIT_VERIFIED; see [FRONTEND_HANDOFF](FRONTEND_HANDOFF.md) (`FE-H001`).
+
+## FE-003 — Eliminate residual clinical data fabrication in sibling dashboards
+
+- **Priority / owner / status:** P0 / Antigravity / UNIT_VERIFIED (live browser/API E2E pending in QA-010).
+- **Problem / source evidence:** FE-001 handoff reported legacy fallback logic in sibling consumers of `useDashboard`, including `|| 0.15`, `|| 0.12`, `|| 0.20`, `|| 100`, `riskData.low || 1`, simulated HR/score sparklines, `null/null` BP rendering, unconditional `"Nominal"` status, hardcoded `trajectoryData`, `|| 98`, and `|| 8`/`|| 1`/`|| 4` fallbacks. Evidence: `frontend/src/pages/Dashboard.jsx; frontend/src/pages/patient/AnalyticsPage.jsx; frontend/src/components/MetricCard.jsx`.
+- **Files / dependencies:** `frontend/src/pages/Dashboard.jsx; frontend/src/pages/patient/AnalyticsPage.jsx; frontend/src/components/MetricCard.jsx; frontend/src/pages/clinicalDashboardViewModel.js; frontend/src/pages/clinicalDashboardViewModel.test.js`. Depends on: FE-001.
+- **Implementation / out of scope:** Extracted `deriveDashboardDisplay` and `deriveAnalyticsDisplay` in `clinicalDashboardViewModel.js`; removed all fabricated measurements, scores, confidence/risk fallbacks, and hardcoded `trajectoryData`; added explicit loading, error, partial-data, and unavailable states preserving real values, units, and zero counts. Unrelated fallback defaults in `frontend/src/pages/Profile.jsx` were left untouched and reported as a separate finding.
+- **Acceptance / required tests:** 10/10 targeted tests (`node --test` covering FE-003, FE-001, and navigation routes), `vite build`, targeted `eslint`, and `git diff --check` passed. Live browser/API E2E tracked in `QA-010`.
+- **Verification level / handoff:** UNIT_VERIFIED; see [FRONTEND_HANDOFF](FRONTEND_HANDOFF.md) (`FE-H002`).
+
+## FE-004 — Remove fabricated clinical data and fallbacks in patient profile
+
+- **Priority / owner / status:** P0 (upgraded from P1 due to hardcoded `B+` blood group, `NKDA` allergy default, and fabricated `Dr. Aarav Shah` care assignment) / Antigravity / UNIT_VERIFIED (live browser/API E2E pending in QA-010).
+- **Problem / source evidence:** `Profile.jsx` contained hardcoded fallback clinical and personal defaults (`bloodGroup: 'B+'`, `allergies: 'No known drug allergies (NKDA)'`, `dob: '1996-05-14'`, `primaryDoctor: 'Dr. Aarav Shah'`, `aiAssessmentsCount: ... : 3`, `doctorsCount: ... : 1`, `PAT-... || 2`, fake activity items). Evidence: `frontend/src/pages/Profile.jsx`.
+- **Files / dependencies:** `frontend/src/pages/Profile.jsx; frontend/src/pages/profileModel.js; frontend/src/pages/profileModel.test.js`. Depends on: FE-003.
+- **Implementation / out of scope:** Extracted `profileModel.js` (`buildInitialProfileForm`, `deriveProfileSummary`, `deriveCareTeamDisplay`, `formatPatientId`); removed all fabricated defaults, preserved legitimate zero counts, distinguished missing/failed endpoints (`---` / `Unavailable`) from confirmed absence (`0` / `Unassigned`), and added partial-error handling. Focused audit findings in `AIAnalysisCard.jsx`, `ReportDetailModal.jsx`, and `DoctorsPage.jsx` were logged separately under `FE-005` without expanding FE-004 scope.
+- **Acceptance / required tests:** 15/15 targeted tests (`node --test` covering FE-004, FE-003, FE-001, and navigation routes), `vite build`, targeted `eslint`, and `git diff --check` passed. Live browser/API E2E tracked in `QA-010`.
+- **Verification level / handoff:** UNIT_VERIFIED; see [FRONTEND_HANDOFF](FRONTEND_HANDOFF.md) (`FE-H003`).
+
+## FE-005 — Remove residual probability and doctor metadata fallbacks
+
+- **Priority / owner / status:** P0 / Antigravity / UNIT_VERIFIED (live browser/API E2E pending in QA-010).
+- **Problem / source evidence:** Focused frontend audit found artificial probability fallbacks in `frontend/src/components/AIAnalysisCard.jsx:19` (`analysis.probability || 0.5`) and `frontend/src/components/ReportDetailModal.jsx:204` (`report.ai_analysis.probability || 0.85`), misleading `'Model Confidence'` / `'LOW RISK'` / `'Normal'` fallbacks, plus doctor metadata fallbacks in `frontend/src/pages/patient/DoctorsPage.jsx:178` (`doc.qualification || 'MBBS, MD'`, `doc.experience_years || 5`).
+- **Files / dependencies:** `frontend/src/components/AIAnalysisCard.jsx; frontend/src/components/ReportDetailModal.jsx; frontend/src/pages/patient/DoctorsPage.jsx; frontend/src/components/clinicalDisplayHelpers.js; frontend/src/components/clinicalDisplayHelpers.test.js`. Depends on: FE-004.
+- **Implementation / out of scope:** Extracted `parseModelProbability`, `deriveRiskBadgeState`, and `deriveDoctorCredentials` in `clinicalDisplayHelpers.js`; removed `0.5`/`0.85` probability fallbacks and `'MBBS, MD'`/`5` credential fallbacks; preserved legitimate `0` probability and `0` years experience; rejected out-of-range/malformed probabilities without clamping; relabeled probability accurately as `Model Risk Probability`; replaced missing `risk_level` (`'RISK UNSPECIFIED'`) and unreferenced parameter (`'Unverified'`) fallbacks. Backend `backend/src/pdf_generator.py:88` (`|| 0.85`) remains outside frontend scope.
+- **Acceptance / required tests:** 19/19 targeted tests (`node --test` covering FE-005, FE-004, FE-003, FE-001, and navigation routes), `vite build`, targeted `eslint`, and `git diff --check` passed. Live browser/API E2E tracked in `QA-010`.
+- **Verification level / handoff:** UNIT_VERIFIED; see [FRONTEND_HANDOFF](FRONTEND_HANDOFF.md) (`FE-H004`).
 
 ## BE-001 — Correct chatbot transaction ownership
 
-- **Priority / owner / status:** P1 / Codex / NOT_STARTED.
-- **Problem / source evidence:** Action-level rollback can erase earlier caller writes then return a failure. Evidence: `backend/src/clinical_chat/clinical_actions.py:429; orchestration.py:94,264,278`.
+- **Priority / owner / status:** P1 / Codex / UNIT_VERIFIED (persisted PostgreSQL verification pending in QA-009).
+- **Problem / source evidence:** Action-level rollback could erase earlier caller writes and return failure dictionaries; report review committed inside an action; initial message could commit before conversation creation finished. Evidence: `backend/src/clinical_chat/clinical_actions.py; backend/src/clinical_chat/orchestration.py`.
 - **Files / dependencies:** `backend/src/clinical_chat/clinical_actions.py; backend/src/clinical_chat/orchestration.py; backend/tests/test_appointment_scheduling.py`. Depends on: DOC-001.
-- **Implementation / out of scope:** Make request owner handle rollback; preserve safe failure messages, booking conflict mapping. Exclude: No unrelated chat or schema refactor.
-- **Acceptance / required tests:** No nested action commits/rollbacks of caller work; failure leaves atomic request. Tests: Mock failure-path tests; approved persisted rollback proof later.
-- **Verification level / handoff:** UNIT_VERIFIED then INTEGRATION_VERIFIED; update BACKEND_HANDOFF; API_CONTRACTS if errors change.
-- **Blockers / completion evidence:** Caller/session contract review. Close only with Exact failure sequence and test evidence.
+- **Implementation / out of scope:** `process_patient_message()` and `create_conversation()` (with initial message) own a single commit/rollback boundary for incoming message, clinical action, DB-backed notifications, audit records, and assistant reply; removed unintended action-level rollback and nested report-review commit. Expected business rejections retain safe failure replies; unexpected infrastructure failures propagate as server errors. Request and success payloads unchanged.
+- **Acceptance / required tests:** 32/32 targeted tests in `tests/test_appointment_scheduling.py` passed (mock-only; no DB/external service accessed). Persisted PostgreSQL verification tracked in `QA-009`.
+- **Verification level / handoff:** UNIT_VERIFIED; see [BACKEND_HANDOFF](BACKEND_HANDOFF.md) (`BE-H002`).
+- **Blockers / completion evidence:** Persisted PostgreSQL atomicity, rollback, concurrency, and ambiguous commit failure behavior remain unverified (`QA-009`, `DB-002`).
 
 ## BE-002 — Complete patient appointment API contract
 
@@ -154,6 +193,23 @@ Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 dep
 - **Verification level / handoff:** INTEGRATION_VERIFIED target; update TEST_RESULTS.
 - **Blockers / completion evidence:** Synthetic dataset. Close only with Run evidence.
 
+## QA-009 — Verify BE-001 persisted chatbot transaction atomicity
+
+- **Priority / owner / status:** P1 / Codex / NOT_STARTED.
+- **Problem / source evidence:** BE-001 is `UNIT_VERIFIED` with mocks only; persisted transaction atomicity, flush/rollback, locking/concurrency, notification/audit persistence, real DB constraint rejections, and ambiguous commit failure behavior remain unverified.
+- **Files / dependencies:** `backend/src/clinical_chat/clinical_actions.py; backend/src/clinical_chat/orchestration.py; backend/tests/`. Depends on: BE-001, DB-002 (and DB-001).
+- **Implementation / out of scope:** On an approved disposable PostgreSQL database with synthetic patients, verify successful commit, expected business conflict with preserved chat reply, unexpected flush/audit/assistant failure rollback of all request rows, concurrent slot/linked-encounter behavior, and post-failure persisted state. Do not claim rollback proves ambiguous commit outcome.
+- **Verification level / handoff:** INTEGRATION_VERIFIED target; update `BACKEND_HANDOFF.md` and `TEST_RESULTS.md`.
+- **Blockers / completion evidence:** Separate explicit operator approval for `DB-002` disposable PostgreSQL target.
+
+## QA-010 — Verify FE-001, FE-003, FE-004, and FE-005 live browser/API clinical display
+
+- **Priority / owner / status:** P0 / Antigravity / NOT_STARTED.
+- **Problem / source evidence:** FE-001, FE-003, FE-004, and FE-005 are `UNIT_VERIFIED` via Node unit tests and Vite build; live browser/API rendering of `PatientDashboard`, `Dashboard`, `AnalyticsPage`, `Profile`, `AIAnalysisCard`, `ReportDetailModal`, and `DoctorsPage` under empty, partial, real, invalid, and error states remains unverified.
+- **Files / dependencies:** `frontend/src/pages/patient/PatientDashboard.jsx; frontend/src/pages/Dashboard.jsx; frontend/src/pages/patient/AnalyticsPage.jsx; frontend/src/pages/Profile.jsx; frontend/src/components/AIAnalysisCard.jsx; frontend/src/components/ReportDetailModal.jsx; frontend/src/pages/patient/DoctorsPage.jsx`. Depends on: FE-001, FE-003, FE-004, FE-005.
+- **Implementation / out of scope:** Verify live browser rendering against authorized synthetic backend/API responses for empty, partial, real, invalid, and failure states; confirm zero fabricated readings, trends, AI probabilities, blood group/allergy defaults, doctor credentials/assignments, or summary counts.
+- **Verification level / handoff:** E2E_VERIFIED target; update `FRONTEND_HANDOFF.md`, `TEST_RESULTS.md`, and `SECURITY_AND_CLINICAL_SAFETY.md`.
+
 ## DB-001 — Reconcile migration and installed schema
 
 - **Priority / owner / status:** P1 / Codex + operator / NOT_STARTED.
@@ -163,6 +219,15 @@ Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 dep
 - **Acceptance / required tests:** Source and installed state independently recorded. Tests: Read-only guarded preflight.
 - **Verification level / handoff:** INTEGRATION_VERIFIED target; update DATABASE_SCHEMA; DEPLOYMENT_GUIDE.
 - **Blockers / completion evidence:** Connection authorization. Close only with Sanitized revision/schema evidence.
+
+## DB-002 — Provision approved disposable PostgreSQL integration environment
+
+- **Priority / owner / status:** P1 / Codex + operator / NOT_STARTED.
+- **Problem / source evidence:** Persisted transaction, constraint, and concurrency tests (`QA-009`, `INT-001`, `QA-001`–`QA-008`) require an isolated disposable PostgreSQL environment using synthetic fixtures only.
+- **Files / dependencies:** `backend/tests/integration_harness.py; backend/tests/disposable_lab_harness.py; backend/alembic/versions/`. Depends on: Explicit operator approval.
+- **Implementation / out of scope:** Provision an isolated disposable PostgreSQL target with exact identity guard and synthetic fixtures; never touch shared/production databases or real patient data. All PostgreSQL operations require separate explicit operator approval.
+- **Verification level / handoff:** INTEGRATION_VERIFIED prerequisite; update `TEST_RESULTS.md` and `DEPLOYMENT_GUIDE.md`.
+- **Blockers / completion evidence:** Operator approval required before any database provisioning or migration execution.
 
 ## OPS-001 — Define durable deployment and recovery
 
@@ -203,6 +268,16 @@ Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 dep
 - **Acceptance / required tests:** Range source/version visible and clinically reviewed. Tests: Clinical validation and integration.
 - **Verification level / handoff:** INTEGRATION_VERIFIED target; update BACKEND_HANDOFF.
 - **Blockers / completion evidence:** Clinical owner approval. Close only with Catalogue/provenance evidence.
+
+## BE-005 — Clinical PDF data integrity
+
+- **Priority / owner / status:** P0 / Codex / NOT_STARTED.
+- **Problem / source evidence:** `backend/src/pdf_generator.py:88` falls back to `0.85` (`report_data.get('probability') or 0.85`), line 90 fabricates `'Low'` risk fallback when `risk_level` is missing, and line 93 labels probability as `'Model Confidence'`.
+- **Files / dependencies:** `backend/src/pdf_generator.py`; targeted backend PDF tests (`backend/tests/`). Depends on: DOC-001.
+- **Implementation / out of scope:** Preserve valid zero probabilities; reject missing, malformed, and out-of-range probabilities; remove fabricated risk classifications; use accurate model probability terminology; display unavailable when information is missing; inspect directly related PDF clinical fallbacks. Exclude: Do not use real patient data; do not modify unrelated PDF layout unless required for missing-data display.
+- **Acceptance / required tests:** Targeted regression tests added and passing; synthetic PDF output generated and inspected with no fabricated clinical values.
+- **Verification level / handoff:** UNIT_VERIFIED target; update `BACKEND_HANDOFF.md`, `KNOWN_ISSUES.md` (`KI-016`), and `TEST_RESULTS.md`.
+- **Blockers / completion evidence:** None; ready for Codex assignment after checkpoint.
 
 ## INT-003 — PACS integration
 
