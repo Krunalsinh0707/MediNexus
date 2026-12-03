@@ -1,5 +1,33 @@
 # Project status dashboard
 
+## QA-009D.2 final disposable backend proof (2026-12-03)
+
+The three approved additional PostgreSQL cases passed: real operation-row constraint failure rolled back a staged booking before safe same-key retry, equivalent accepted creation forms replayed without new effects, and committed patient-message JSONB matched the patient-safe response/replay/GET shapes. Independent admin/test-role checks before and after found revision `d3e4f5a6b7c8`, 104 tables, 1,081 columns and zero application rows. The cluster was fast-stopped; isolated selection passed 193 with 20 persisted skipped. Combined QA-009/QA-009B/QA-009C/QA-009D.2 evidence supports **BE-006 and QA-009 INTEGRATION_VERIFIED for the tested disposable patient-chat backend scope only**. FE-006 NOT_STARTED, SEC-001 IN_PROGRESS, CHECKPOINT-004 NOT_STARTED. Genuine transport interruption, universal exactly-once and deployed schema remain unverified; see TEST_RESULTS.
+
+## QA-009D.1 isolated gap closure (2026-12-03)
+
+Reproduced the two appointment-rule failures and traced them to fixtures introduced with canonical scheduling in commit `7447c24`, before BE-006. Corrected only test date/slot/timezone/query mocks and checked current missing-doctor 409 and department-mismatch detail. Five appointment rules tests and the repeated isolated selection passed: 193 passed, 20 persisted skipped, zero failed. Added isolated operation flush, canonical request and snapshot privacy tests; prepared three guarded PostgreSQL cases for separately authorized QA-009D.2 without running them. PostgreSQL remained stopped with no port 15432 listener. BE-006/QA-009 remain IN_PROGRESS; QA-009D.1 UNIT_VERIFIED for isolated scope, QA-009D.2 NOT_STARTED, FE-006 NOT_STARTED, SEC-001 IN_PROGRESS. See TEST_RESULTS coverage matrix.
+
+## QA-009C persisted patient chat subset (2026-12-03)
+
+Thirteen restricted-role PostgreSQL cases passed on the approved disposable cluster, including real same-key concurrency, slot contention, atomic rollback, postcommit acknowledgment faults, replay and reconciliation. Independent final check found `d3e4f5a6b7c8`, 104 tables, 1,081 columns and zero rows; cluster shut down. The isolated regression set had 187 passed, 17 skipped and two existing appointment-rule failures caused by a hardcoded datetime fixture. BE-006 and QA-009 remain IN_PROGRESS pending the documented QA-009C gaps and regression disposition; FE-006 NOT_STARTED, SEC-001 IN_PROGRESS. See TEST_RESULTS.
+
+## DB-003B disposable migration verified (2026-12-03)
+
+The corrected guarded owner-role migration committed on the approved disposable PostgreSQL 18.6 cluster. Independent maintenance and restricted-role connections verified installed revision `d3e4f5a6b7c8`, 104 application tables, 1,081 columns, zero rows, operation constraints/indexes and preserved clinical guards. The restricted harness passed live read-only preflight; 200 isolated tests passed. The cluster was fast-stopped cleanly. DB-003 is INTEGRATION_VERIFIED for this disposable schema upgrade only; BE-006 remains UNIT_VERIFIED until QA-009C persisted behavior. Live fresh-bootstrap and archive restore remain NOT_VERIFIED. QA-009 and SEC-001 remain IN_PROGRESS; DB-001 historical/deployed schema remains NOT_VERIFIED.
+
+## DB-003A source correction (2026-12-03)
+
+The guarded migration connection now has an explicit outer transaction encompassing exact-target checks and Alembic execution. Fifteen focused transaction tests and 198 isolated regressions passed; offline SQL/metadata checks passed. PostgreSQL was not started or contacted. The actual disposable installation remains last verified at `c0d1e2f3a4b5`; DB-003B requires separate approval. DB-003 remains IN_PROGRESS, BE-006 UNIT_VERIFIED, QA-009/SEC-001 IN_PROGRESS.
+
+## DB-003 stopped attempt (2026-12-03)
+
+The approved disposable database was verified at its exact identity and empty `c0d1e2f3a4b5` baseline, then backed up privately. One guarded Alembic command printed the upgrade but persisted no schema or revision change; independent connections still found 103 empty application tables and no `clinical_chat_operations`. The cluster was cleanly shut down. DB-003 is IN_PROGRESS and stopped for migration transaction-boundary review; BE-006 stays UNIT_VERIFIED, QA-009/SEC-001 remain IN_PROGRESS, and FE-006/QA-009C are pending.
+
+## BE-006B backend source checkpoint (2026-12-03)
+
+Patient clinical chat idempotency and reconciliation are implemented at source with dedicated operation model and migration `d3e4f5a6b7c8`. Isolated focused/mocked regressions passed 198 with four persisted cases skipped. The disposable installation was not migrated or accessed; PostgreSQL lock behavior, persisted replay, FE-006 UI and QA-009C remain NOT_VERIFIED. BE-006 is UNIT_VERIFIED only at source/mock level; QA-009 stays IN_PROGRESS. SEC-001 remains IN_PROGRESS with no push authorization.
+
 ## SEC-001B containment (2026-12-03)
 
 The operator reports four public sample uploads with no identifiable patient information observed and confirms public GitHub visibility. Provenance, licensing, redistribution permission and current remote availability are unverified. Four `backend/uploads/` paths were removed from current Git tracking while working files remain ignored. Both affected CHECKPOINT-002 backup ACLs are restricted to operator/SYSTEM/Administrators. A tracked-upload check and synthetic tests passed. Historical Git objects and possible public copies remain; SEC-001 is IN_PROGRESS pending SEC-001C. No breach is confirmed. QA-009, BE-006, DB-002 and DB-001 statuses are unchanged.
@@ -28,7 +56,7 @@ Statuses: `IMPLEMENTED` means source exists; `UNIT_VERIFIED`, `INTEGRATION_VERIF
 | Billing | IMPLEMENTED | PARTIAL | Module foundation / NOT_VERIFIED | NOT_VERIFIED | Manual payments; QA-007/INT-004 | `billing_service.py`, `BillingWorkspace.jsx` |
 | Insurance | IMPLEMENTED | PARTIAL | Module foundation / NOT_VERIFIED | NOT_VERIFIED | Manual eligibility/claims; QA-007/INT-005 | `insurance_service.py`, `InsuranceWorkspace.jsx` |
 | Workforce | IMPLEMENTED | IMPLEMENTED | Module foundation / NOT_VERIFIED | NOT_VERIFIED | Real assignment scope, QA-006 | `workforce_service.py`, `WorkforceWorkspace.jsx` |
-| Chatbot/AI | IMPLEMENTED | UNIT_VERIFIED (BE-001) | Chat migration / NOT_VERIFIED | Mock unit-verified (32/32); PostgreSQL NOT_VERIFIED | Persisted rollback/concurrency proof, QA-009 / DB-002 | `clinical_actions.py`, `orchestration.py` |
+| Chatbot/AI | IMPLEMENTED | INTEGRATION_VERIFIED for tested patient-chat backend | Disposable `d3e4f5a6b7c8` installed / deployed NOT_VERIFIED | QA-009/BE-006 tested PostgreSQL scope verified; FE-006 E2E NOT_VERIFIED | Frontend integration and broader deployment checks | `clinical_actions.py`, `orchestration.py`, `idempotency.py` |
 | Patient dashboard | UNIT_VERIFIED (FE-001, FE-003, FE-004 & FE-005) | IMPLEMENTED | Report tables / NOT_VERIFIED | Unit-verified (19/19) + build + lint; browser E2E NOT_VERIFIED | Live browser/API verification QA-010 | `PatientDashboard.jsx`, `Dashboard.jsx`, `AnalyticsPage.jsx`, `Profile.jsx`, `DoctorsPage.jsx`, `AIAnalysisCard.jsx`, `ReportDetailModal.jsx` |
 | Reporting/admin/audit | IMPLEMENTED | UNIT_VERIFIED (PDF BE-005 only) | Models / NOT_VERIFIED | 14 synthetic PDF tests passed; live API NOT_VERIFIED | Other report accuracy/authorization, QA-008 | `pdf_generator.py`, `admin_router.py`, `analytics_router.py` |
 | Deployment/operations | PARTIAL | PARTIAL | Source migrations / NOT_VERIFIED | DB-002 native guards mock-verified; PostgreSQL NOT_VERIFIED | Dedicated native cluster awaits approvals; DB-001 remains open; Docker deferred | `alembic/versions`, `db002_disposable_postgres_runbook.md` |

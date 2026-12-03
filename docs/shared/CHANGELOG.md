@@ -1,5 +1,37 @@
 # Coordinated development changelog
 
+## 2026-12-03 — CHECKPOINT-004 — Protected source backup and local commit review
+
+Created restricted source-only backup `D:/BACKUPS/MediNexus/checkpoint-004-20261203-182728/`, with 33 reviewed changed files, verified sizes and SHA-256 hashes, manifest and recovery instructions. Grouped BE-006, DB-003, QA-009 and shared records for explicit local commits; exact hashes are in the final execution report. Clinical uploads, Git objects, private credentials and runtime data are excluded. Existing test evidence was reviewed without rerunning tests or accessing PostgreSQL. FE-006 remains NOT_STARTED; SEC-001 remains IN_PROGRESS and public publication remains gated.
+
+## 2026-12-03 — QA-009D.2 — Final persisted backend gap verification
+
+On the exact approved disposable PostgreSQL cluster, ran only the three prepared restricted-role cases: real operation-row constraint failure with atomic rollback/same-key retry, equivalent accepted creation replay, and committed patient-message JSONB snapshot/replay/GET checks. All three passed; independent admin/test-role verification before and after found 104 tables, 1,081 columns, zero rows at `d3e4f5a6b7c8`. Original 13 did not require rerun. Fast-stopped the cluster; isolated selection passed 193 with 20 persisted skipped. Updated backend acceptance matrix, contract, status, safety and FE-006 handoff. BE-006/QA-009 INTEGRATION_VERIFIED for tested disposable backend scope only. No production feature, migration, frontend source, stage, commit or push.
+
+## 2026-12-03 — QA-009D.1 — Isolated regression and coverage preparation
+
+Corrected obsolete appointment test fixtures and query mocks without changing production behavior; 5/5 rules tests and the repeated isolated selection passed (193 passed, 20 persisted skipped). Added isolated operation-flush rollback/retry, canonicalization and patient-safe snapshot tests. Prepared three opt-in persisted cases for QA-009D.2; did not execute them or connect to PostgreSQL. Reconciled QA-009C acceptance coverage and documented the legacy missing-doctor 404 versus current 409 response, nested snapshot limits and genuine transport limitation. Database remained stopped; no migration, frontend edit, stage, commit or push.
+
+## 2026-12-03 — QA-009C — Persisted patient chat verification
+
+Added opt-in restricted-role PostgreSQL integration suite for keyed creation/message replay, actor and HMAC safety, advisory-lock overlap/timeout, competing appointment keys, precommit rollback, postcommit acknowledgment faults and reconciliation. Thirteen cases passed on the exact disposable cluster; independent cleanup left 104 tables empty at `d3e4f5a6b7c8`, and the cluster was shut down. Isolated set: 187 passed, 17 skipped, two existing appointment-rule fixture failures. Updated task, contract, handoff, safety and test records. BE-006/QA-009 stay IN_PROGRESS pending remaining coverage and regression disposition. No production feature edit, frontend edit, migration, stage, commit or push.
+
+## 2026-12-03 — DB-003B — Disposable operation migration
+
+Reverified exact cluster and empty `c0d1e2f3a4b5` baseline, reused the protected checkpoint, and executed one corrected guarded owner-role Alembic upgrade. Independent connections proved committed `d3e4f5a6b7c8`, 104 tables/1,081 columns, zero rows, operation constraints/indexes and restricted grants. Updated the disposable harness revision and critical checks; live read-only preflight and 200 isolated tests passed. Fast-stopped the disposable cluster. No QA-009C, frontend change, restore, stage, commit or push.
+
+## 2026-12-03 — DB-003A — Alembic transaction boundary
+
+Changed only the DB-003 opt-in online migration path to own one transaction around exact-target guard and Alembic execution. Added real local SQLAlchemy/Alembic transaction regressions, including the former rollback-on-close behavior. Fifteen focused and 198 isolated tests passed; offline SQL and metadata checks passed. Existing checkpoint reverified read-only. PostgreSQL remained stopped; no retry, restore, stage, commit or push. DB-003B migration retry needs separate authorization.
+
+## 2026-12-03 — DB-003 — Stopped migration verification
+
+Added a scoped exact-identity Alembic guard, offline guard tests and read-only schema verifier. Verified the approved disposable baseline and private recovery checkpoint. One owner-role Alembic attempt printed upgrade but left installed revision/schema unchanged; stopped without retry or restore. Recorded the transaction-boundary defect and controlled cluster shutdown. Harness revision unchanged; no QA-009C, frontend edit, stage, commit or push.
+
+## 2026-12-03 — BE-006B — Patient chat idempotency backend
+
+Added a completed-operation model and migration `d3e4f5a6b7c8`, versioned HMAC config, transaction-scoped advisory lock coordination, keyed patient write/replay and authenticated GET reconciliation. Refactored keyed conversation creation to snapshot a validated response before the single commit; preserved unkeyed and clinician behavior. Added focused synthetic tests and shared API/schema/handoff/task records. Isolated suite: 198 passed, four persisted skipped; offline Alembic head and metadata compiled. No database connection or migration. Installed schema, real locks, persisted replay and frontend integration remain unverified. No stage, commit or push.
+
 ## 2026-12-03 — SEC-001B — Clinical upload containment
 
 Removed four `backend/uploads/` paths from the current index with `--cached`, preserving ignored working copies. Restricted two CHECKPOINT-002 backup trees to operator/SYSTEM/Administrators and verified descendant ACLs, file hashes and Git blobs. Added a tracked-upload guard and 12 path-only tests; 24 focused tests passed with a synthetic signing key. Operator reports public samples with no identifiers observed and public GitHub visibility; provenance, licensing and remote availability remain unresolved. No history rewrite, push or database operation.

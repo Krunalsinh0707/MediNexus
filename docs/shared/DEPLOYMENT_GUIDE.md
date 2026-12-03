@@ -1,5 +1,9 @@
 # Deployment and operations guide
 
+## BE-006B keyed chat deployment gate
+
+The new source head `d3e4f5a6b7c8` is not installed. Do not start the API against the old schema: authorize DB-003 to verify identity, protected backup, migration from `c0d1e2f3a4b5`, operation constraints/privileges and guarded fresh bootstrap before QA-009C. Keyed chat needs `HMS_CHAT_HMAC_ACTIVE_VERSION` and `HMS_CHAT_HMAC_KEYS_JSON` containing stable, cryptographically random base64 secrets of at least 32 bytes, separate from `SECRET_KEY`. Keep historical versions in a protected backup for as long as operation rows depend on them; loss makes replay fail closed. Use `HMS_CHAT_LLM_TIMEOUT_SECONDS` (bounded to 1–15, default 12) for provider calls; installed SDK behavior needs verification. No operation-row expiry is implemented; approve production retention and any hard-delete/tombstone workflow before release. Redact `/clinical-chat/operations/{operation_type}/{key}` paths in web/proxy access logs or disable those logs for this route; the application does not itself log keys. Never publish keys, digests, response snapshots or secrets.
+
 ## Runtime upload tracking guard
 
 Before a repository checkpoint or publication, run `python backend/scripts/check_tracked_uploads.py` from any directory. It inspects Git's tracked paths and fails if `uploads/` or `backend/uploads/` contains tracked files. Approved synthetic test fixtures belong under `backend/tests/fixtures/`; runtime uploads must stay outside Git. Existing `.gitignore` rules cover both runtime roots but cannot untrack committed files. Historical exposure and redistribution rights require a separate SEC-001 decision.

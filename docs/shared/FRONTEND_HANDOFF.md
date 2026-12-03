@@ -1,5 +1,17 @@
 # Frontend handoff
 
+## FE-006 backend handoff after QA-009D.2 (2026-12-03)
+
+The tested disposable backend now has verified patient-only keyed POST replay and authenticated GET reconciliation for conversation creation and existing-conversation messages. Generate one canonical lowercase UUIDv4 per logical submission; retain that key and account/type/conversation metadata across an uncertain response without storing clinical text in browser storage. Reuse the same key for retry; GET may return committed `200`, pending `202` with `Retry-After: 2`, or non-disclosing `404 NO_COMMITTED_RESULT`. Changed accepted request or path returns `409 IDEMPOTENCY_KEY_REUSED`; held lock can return `409 OPERATION_IN_PROGRESS` with retry header. Recheck current role/ownership; keyed success and reconciliation use `Cache-Control: no-store`. QA-009D.2 proved omitted/explicit defaults and JSON field order replay, real operation-row rollback/retry, and patient-message JSONB/replay/GET equality. FE-006 remains NOT_STARTED; frontend E2E and deployed API are not verified. Genuine transport interruption remains untested; do not turn an absent GET result into a new-key automatic retry.
+
+## QA-009C evidence for FE-006 (2026-12-03)
+
+On the disposable backend, keyed patient creation/message success returned `Idempotency-Replayed: false`; identical retry returned the exact stored `200` snapshot with `true` and no duplicate clinical effects. Changed accepted payload or conversation ID returned `409 IDEMPOTENCY_KEY_REUSED`; held lock returned `409 OPERATION_IN_PROGRESS` with `Retry-After: 2`. Authenticated GET returned committed response, `202` pending with retry header, or `404 NO_COMMITTED_RESULT`; cross-user lookup did not disclose another patient's operation. Role revocation returned 403. Keep the same UUIDv4 key while outcome is uncertain; no frontend change or E2E test occurred. BE-006/QA-009 retain IN_PROGRESS pending gaps in TEST_RESULTS; FE-006 is NOT_STARTED.
+
+## FE-006 backend contract available for review (2026-12-03)
+
+BE-006B source adds optional patient-only UUIDv4 `Idempotency-Key` to clinical chat creation and patient messages, plus authenticated `GET /clinical-chat/operations/{operation_type}/{key}`. The frontend is unchanged. `PatientChatPage`, `ChatbotDrawer`, and `clinicalChatService.js` need stable same-key retries, uncertain-outcome display, account-scoped pending key/type/conversation metadata, GET reconciliation after refresh, and no clinical text in browser storage. Do not automatically retry with a new key. Consume the verified API_CONTRACTS entry after DB-003 and QA-009C evidence; live behavior is not yet verified.
+
 Purpose: persistent Antigravity-to-Codex frontend handoff. Owner: Antigravity; coordinator reconciles shared status. Updated: 2026-11-28. Source: [routes](../../frontend/src/App.jsx), [patient dashboard](../../frontend/src/pages/patient/PatientDashboard.jsx), [dashboard hook](../../frontend/src/hooks/useDashboard.js), [appointments](../../frontend/src/pages/patient/Appointments.jsx), [API client](../../frontend/src/services/hospitalService.js). Related: [contracts](API_CONTRACTS.md), [tasks](REMAINING_TASKS.md), [integration](INTEGRATION_TRACKER.md). Verification: source inspection only; no frontend tests or browser checks ran for DOC-001.
 
 ## Current state

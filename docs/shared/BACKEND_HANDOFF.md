@@ -1,5 +1,37 @@
 # Backend handoff
 
+## CHECKPOINT-004 preservation (2026-12-03)
+
+BE-006, DB-003 and QA-009 backend changes were captured in the protected source-only checkpoint and organized for reviewed local commits. Existing disposable evidence remains valid for the tested scope: `d3e4f5a6b7c8`, 104 tables, 1,081 columns, zero rows at final check; 13 plus three persisted cases passed in prior executions; isolated selection 193 passed/20 skipped. No database action or behavioral source change in this checkpoint. See TEST_RESULTS and the final checkpoint execution report for commit hashes. FE-006 remains a separate assignment; SEC-001 publication gate remains open.
+
+## QA-009D.2 verified backend handoff (2026-12-03)
+
+Three focused restricted-role persisted cases passed on the exact disposable PostgreSQL target: real `ck_clinical_chat_operation_hmac_length` rejection after staged booking with independent zero-partial-effect counts and same-key retry; equivalent omitted/explicit/default-ordered creation requests replaying one response; and committed patient-message JSONB matching the declared patient-safe snapshot, replay and authenticated GET. No production source change or original 13-case rerun. Final admin/test checks: `d3e4f5a6b7c8`, 104 tables, 1,081 columns, zero rows, guards intact; cluster stopped. Isolated selection 193 passed, 20 opt-in skipped. BE-006 and QA-009 are INTEGRATION_VERIFIED for this tested disposable backend scope only. FE-006 can use the verified API contract for implementation under its own assignment; browser/API E2E and deployment remain unverified. See TEST_RESULTS final matrix.
+
+## QA-009D.1 isolated handoff and QA-009D.2 plan (2026-12-03)
+
+The existing Phase 4D test fixture used a past datetime and old slot label, masking doctor/booking assertions; its query mocks also assumed the legacy router. Test-only corrections now exercise current scheduling with a synthetic future Tuesday and Asia/Kolkata; 5/5 rules tests pass. Isolated BE-006 tests now cover staged effects rolled back on operation flush, request default/order canonicalization and declared-field snapshot filtering. The full isolated selection passed 193 with 20 persisted cases skipped. PostgreSQL stayed stopped. The three new opt-in cases in `test_qa009c_persisted.py` are prepared only: real operation INSERT constraint fault after booking, equivalent creation replay, and persisted message JSONB privacy. QA-009D.2 requires a fresh exact-target guard, restricted role, synthetic fixtures, scoped cleanup, independent zero-row/revision verification and controlled shutdown; run the three new tests first and rerun the prior 13 only for a shared regression. No production feature correction or frontend change was made. See TEST_RESULTS matrix.
+
+## QA-009C persisted handoff (2026-12-03)
+
+`backend/tests/test_qa009c_persisted.py` passed 13/13 opt-in cases using real restricted-role transactions on the exact disposable cluster. Creation/message replay, scoped operations, real advisory-lock overlap and timeout, actual competing bookings, precommit rollback, test-only postcommit acknowledgment faults, HMAC rotation and reconciliation were verified. Every fixture cleaned synthetic rows; independent final inventory was 104 tables/1,081 columns/zero rows at `d3e4f5a6b7c8`; cluster is stopped. Remaining coverage gaps and two stale appointment-rule test failures are in TEST_RESULTS. No backend production feature edit was made in QA-009C. BE-006 and QA-009 remain IN_PROGRESS.
+
+## DB-003B installed-schema handoff (2026-12-03)
+
+The approved disposable migration is independently verified at `d3e4f5a6b7c8`: 104 application tables, 1,081 columns, zero rows, required operation constraints/indexes and restricted-role grants. The updated disposable harness expects the new revision and checks operation identity, constraints, index and permissions; its live read-only preflight passed for 104 empty tables. No clinical workflow write occurred. BE-006 stays UNIT_VERIFIED until separately approved QA-009C persisted replay/concurrency/uncertain-acknowledgment tests. The cluster is shut down. Do not infer deployed-schema or live fresh-bootstrap status from this result.
+
+## DB-003A source correction and DB-003B handoff (2026-12-03)
+
+The opt-in Alembic path now wraps the exact-target guard, DDL and revision update in one SQLAlchemy-owned transaction on the migration connection. Alembic recognizes the external transaction; the outer context commits only after successful `run_migrations()` and rolls back on failure. Ordinary online and offline paths are unchanged. Local SQLAlchemy/Alembic regression reproduces the prior silent rollback and proves the corrected local commit/rollback path (15 focused, 198 isolated tests passed). No PostgreSQL connection, migration or harness revision update in DB-003A. DB-003B must repeat exact live identity/empty-baseline/checkpoint gates and independently verify a persisted `d3e4f5a6b7c8` revision before updating the harness; QA-009C remains separate.
+
+## DB-003 migration retry handoff (2026-12-03)
+
+Exact disposable baseline and protected checkpoint were verified. The single guarded `alembic upgrade d3e4f5a6b7c8` printed success but persisted no DDL or revision: independent connections found the unchanged `c0d1e2f3a4b5` baseline and zero rows. The new `db003_migration_guard.py` runs SELECTs before Alembic establishes its own transaction; code inspection indicates the resulting implicit transaction rolled back at connection close. Review and test that boundary before any separately authorized retry. The cluster is shut down; the disposable harness remains pinned to `c0d1e2f3a4b5`. FE-006 and QA-009C remain pending.
+
+## BE-006B handoff to FE-006 and DB-003 (2026-12-03)
+
+Backend source implements optional `Idempotency-Key` for patient conversation creation and patient messages, preserving unkeyed and clinician behavior. Key is lowercase canonical UUIDv4. First keyed `200` has `Idempotency-Replayed: false`; authorized replay of the committed response has `true`. `GET /clinical-chat/operations/{operation_type}/{key}` returns a completed response envelope (`200`), in-progress (`202` plus `Retry-After: 2`), or non-disclosing no-result (`404`); authorization is rechecked. See API_CONTRACTS for error codes. Keyed requests require `HMS_CHAT_HMAC_ACTIVE_VERSION` and `HMS_CHAT_HMAC_KEYS_JSON` with stable 32+ byte random secrets; missing or invalid config returns 503 without clinical writes. The source migration `d3e4f5a6b7c8` is not installed. FE-006 should generate one key per logical submission, reuse it after uncertain outcomes, and use GET after refresh without storing clinical text. DB-003 and QA-009C need separate PostgreSQL authorization. Isolated regression: 198 passed, four persisted cases skipped; no live lock or migration proof.
+
 Purpose: persistent Codex-to-Antigravity backend handoff. Owner: Codex; coordinator reconciles shared status. Updated: 2026-11-28. Source: [chat cancellation action](../../backend/src/clinical_chat/clinical_actions.py), [chat orchestration](../../backend/src/clinical_chat/orchestration.py), [appointment service](../../backend/src/appointment_service.py), [appointment router](../../backend/src/routers/appointments_router.py). Related: [contracts](API_CONTRACTS.md), [tasks](REMAINING_TASKS.md), [safety](SECURITY_AND_CLINICAL_SAFETY.md). Verification: source inspection only; no backend tests or database checks ran for DOC-001.
 
 ## Current state

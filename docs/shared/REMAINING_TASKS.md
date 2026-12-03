@@ -1,5 +1,10 @@
 # Remaining tasks
 
+## CHECKPOINT-004 — Privacy-safe source backup and reviewed local commits
+
+- **Status:** Source backup verified at `D:/BACKUPS/MediNexus/checkpoint-004-20261203-182728/`: 33 reviewed changed source files, size/SHA-256 matched, restricted ACL and inventory checked. Four logical local commit groups are BE-006, DB-003, QA-009 and shared records. Commit hashes appear in the final execution report.
+- **Boundary:** Source-only recovery requires an authorized baseline repository; backup restoration is untested. Git objects, uploads, clinical data, private credentials and runtime state are excluded. SEC-001 remains IN_PROGRESS and blocks public publication. FE-006 is ready for a separate frontend implementation assignment but remains NOT_STARTED.
+
 Purpose: actionable cross-agent backlog with stable IDs. Owner: ChatGPT/project coordinator; task owner updates only assigned entries. Updated: 2026-11-28. Source: [current status](PROJECT_STATUS.md), [API entry](../../backend/src/api.py), [frontend routes](../../frontend/src/App.jsx), referenced files below. Verification: baseline is source inspection; no tests or database operations for DOC-001. Related: [roadmap](DEVELOPMENT_ROADMAP.md), [issues](KNOWN_ISSUES.md), [test register](TEST_RESULTS.md).
 
 Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 departmental/operational verification; P3 approved scope-dependent integration. Status vocabulary follows [README](README.md). `NOT_VERIFIED` means evidence is absent, not failure. Relative file paths in entries are rooted at repository root. No task is automatically authorized for database writes or external calls.
@@ -197,12 +202,12 @@ Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 dep
 
 QA-009B (2026-12-03): A deterministic exception raised immediately after the real PostgreSQL COMMIT propagated through `process_patient_message`; its subsequent `rollback()` could not undo the committed booking, incoming and assistant messages, notification and audit rows. An independent connection verified one consistent committed action and no automatic retry. This verifies the behavior of this simulated acknowledgment failure, while transport-level failure remains unverified. QA-009 remains IN_PROGRESS because the API has no idempotency or uncertain-outcome reconciliation contract; see BE-006.
 
-- **Priority / owner / status:** P1 / Codex / IN_PROGRESS (persisted cases verified; BE-006 contract gap open).
-- **Problem / source evidence:** BE-001 has persisted proof for the tested commit, rollback, rejection and concurrency paths. QA-009B established that a postcommit acknowledgment exception reaches the caller after all rows commit; the current API lacks an idempotency and uncertain-outcome reconciliation contract. Genuine transport interruption remains unverified.
+- **Priority / owner / status:** P1 / Codex / INTEGRATION_VERIFIED for the tested disposable patient-chat backend scope (QA-009D.2, 2026-12-03). QA-009, QA-009B, QA-009C and QA-009D.2 persisted evidence covers defined commit, rollback, concurrency, rejection, keyed replay and reconciliation paths. Genuine transport interruption and broader product/deployment scope remain unverified.
+- **Problem / source evidence:** BE-001 persisted tests proved tested commit, rollback, rejection and concurrency paths. QA-009B established postcommit acknowledgment ambiguity; BE-006 added keyed replay and reconciliation. QA-009C and QA-009D.2 verified those paths on the disposable target. Genuine transport interruption remains unverified.
 - **Files / dependencies:** `backend/src/clinical_chat/clinical_actions.py; backend/src/clinical_chat/orchestration.py; backend/tests/`. Depends on: BE-001, DB-002 (and DB-001).
 - **Implementation / out of scope:** On an approved disposable PostgreSQL database with synthetic patients, verify successful commit, expected business conflict with preserved chat reply, unexpected flush/audit/assistant failure rollback of all request rows, concurrent slot/linked-encounter behavior, and post-failure persisted state. Do not claim rollback proves ambiguous commit outcome.
 - **Verification level / handoff:** INTEGRATION_VERIFIED target; update `BACKEND_HANDOFF.md` and `TEST_RESULTS.md`.
-- **Blockers / completion evidence:** Separate explicit operator approval for `DB-002` disposable PostgreSQL target.
+- **Blockers / completion evidence:** Exact disposable PostgreSQL authorization and executed QA-009/QA-009B/QA-009C/QA-009D.2 evidence are recorded in TEST_RESULTS. Tested backend scope complete; transport, deployment and frontend remain separate.
 
 ## QA-010 — Verify FE-001, FE-003, FE-004, and FE-005 live browser/API clinical display
 
@@ -212,12 +217,38 @@ QA-009B (2026-12-03): A deterministic exception raised immediately after the rea
 - **Implementation / out of scope:** Verify live browser rendering against authorized synthetic backend/API responses for empty, partial, real, invalid, and failure states; confirm zero fabricated readings, trends, AI probabilities, blood group/allergy defaults, doctor credentials/assignments, or summary counts.
 - **Verification level / handoff:** E2E_VERIFIED target; update `FRONTEND_HANDOFF.md`, `TEST_RESULTS.md`, and `SECURITY_AND_CLINICAL_SAFETY.md`.
 
-## BE-006 — Define chatbot write idempotency and uncertain commit outcome contract
+## BE-006 — Patient chatbot write idempotency and uncertain commit outcome contract
 
-- **Priority / owner / status:** P1 / Codex + coordinator / NOT_STARTED.
-- **Problem / evidence:** QA-009B proved a successful booking COMMIT can be followed by an exception observed by the caller. The current orchestrator calls `rollback()` and propagates the error, while committed appointment, message, notification and audit rows remain. There is no request identifier or supported reconciliation response; a client retry may create another incoming message and audit trail even if the slot guard rejects a second active booking.
-- **Required design:** Agree on an API request key, durable result lookup and retry semantics for conversation creation and patient messages, including appointments and related rows. Distinguish known rollback, committed success and uncertain outcomes without claiming that rollback undoes a committed transaction. Review authorization scope, key lifetime, concurrency and external effects before implementation. No production change is authorized by QA-009B.
-- **Verification target:** Persisted PostgreSQL retry and ambiguous-acknowledgment tests using the disposable target, plus API contract evidence. Genuine transport interruption remains a separate verification limit.
+- **Priority / owner / status:** P1 / Codex + coordinator / INTEGRATION_VERIFIED for the tested disposable patient-chat backend scope (2026-12-03). QA-009C 13/13 and QA-009D.2 3/3 persisted cases passed with independent zero-row cleanup, alongside isolated regression 193 passed/20 opt-in skipped. FE-006 E2E and deployment remain separate.
+- **Problem / evidence:** QA-009B proved a successful booking COMMIT can be followed by an exception observed by the caller. BE-006 addressed that tested ambiguity with actor-scoped keyed replay and authenticated reconciliation, now verified on the disposable target. Unkeyed requests still have no idempotency promise.
+- **Implemented source:** BE-006B adds optional UUIDv4 patient-write keys, actor-scoped HMAC request matching, a completed-operation model and migration `d3e4f5a6b7c8`, transaction-scoped advisory lock coordination, atomic response snapshot persistence, identical POST replay and authenticated GET reconciliation. Unkeyed and clinician paths retain existing behavior. DB-003B installed the migration on the disposable target; QA-009C passed 13 persisted cases including real same-key concurrency.
+- **Verification target:** QA-009D.1 resolved isolated appointment fixture failures; QA-009D.2 verified the real operation-row rollback/retry, equivalent accepted request replay and patient-message JSONB snapshot. FE-006 integration remains unstarted. Genuine transport interruption and broader nested-payload policy remain documented limits. No push while SEC-001 remains open.
+
+## DB-003 — Verify BE-006 operation migration on the disposable PostgreSQL target
+
+- **Priority / owner / status:** P1 / Codex + operator / INTEGRATION_VERIFIED for the approved disposable schema upgrade (2026-12-03). The original guarded command exited 0 but rolled back; DB-003A corrected transaction ownership. DB-003B independently verified a clean `c0d1e2f3a4b5` baseline and protected checkpoint, ran the corrected owner-role upgrade once, then verified committed `d3e4f5a6b7c8`, 104 empty application tables, 1,081 columns, operation constraints/indexes/grants, preserved clinical guards and restricted-harness read-only preflight. Controlled shutdown and 200 isolated tests passed. Live fresh-bootstrap, archive restore, DB-001 historical/deployed schema and BE-006 persisted behavior remain separate gaps.
+
+DB-003A (2026-12-03): Source correction UNIT_VERIFIED. The exact-target guard and Alembic migration now run in one explicitly owned SQLAlchemy transaction on the same connection. The outer context commits only after Alembic succeeds; guard/migration failures roll back, and a commit error propagates without reported success. Fifteen focused guard tests and 198 isolated tests passed; offline revision/SQL and 104-table/1,081-column metadata checks passed. No PostgreSQL startup or connection. Installed revision and disposable harness remain `c0d1e2f3a4b5`; DB-003 remains IN_PROGRESS.
+
+## DB-003B — Reviewed retry of the disposable BE-006 migration
+
+- **Priority / owner / status:** P1 / Codex + operator / INTEGRATION_VERIFIED for the exact disposable migration. Independent admin/test-role catalog checks and the updated harness passed; no privilege adjustment was needed. QA-009C and FE-006 remain separately authorized tasks. See TEST_RESULTS and DATABASE_SCHEMA for actual installed evidence.
+
+## FE-006 — Patient clinical chat retry and reconciliation UI
+
+- **Priority / owner / status:** P1 / Antigravity / NOT_STARTED. Depends on verified BE-006 backend contract and DB-003. Update `PatientChatPage`, `ChatbotDrawer` and `clinicalChatService.js` with stable operation keys, uncertain-outcome state, same-key retry, GET reconciliation and account-scoped pending metadata without clinical text in browser storage. Never retry an uncertain write with a new key automatically.
+
+## QA-009C — Persisted patient chat idempotency and reconciliation proof
+
+- **Priority / owner / status:** P1 / Codex + QA / INTEGRATION_VERIFIED for the defined tested disposable backend scope after QA-009D.2 (2026-12-03). QA-009C passed 13/13 original cases; QA-009D.2 passed all three gap cases. Independent cleanup left 104 application tables empty and the cluster stopped. Genuine transport interruption remains NOT_VERIFIED. See TEST_RESULTS final matrix.
+
+## QA-009D.1 — Isolated regression resolution and gap preparation
+
+- **Priority / owner / status:** P1 / Codex / UNIT_VERIFIED for isolated scope (2026-12-03). Corrected obsolete Phase 4D appointment test date/slot/mock fixtures; all five rules tests now reach intended branches and pass. Added isolated operation-flush rollback/retry, canonicalization and patient-safe snapshot tests. Same isolated regression selection: 193 passed, 20 persisted skipped. Prepared three additional opt-in PostgreSQL cases without running them. See TEST_RESULTS coverage matrix. No production feature, database or migration change.
+
+## QA-009D.2 — Execute prepared persisted gap cases
+
+- **Priority / owner / status:** P1 / Codex + operator / INTEGRATION_VERIFIED for the approved exact-target three-case scope (2026-12-03). `test_operation_row_constraint_failure_rolls_back_booking_then_same_key_retries`, `test_equivalent_create_representations_replay_without_new_rows`, and `test_stored_patient_message_snapshot_has_only_declared_fields` passed 3/3 using restricted-role synthetic writes. Independent admin/test checks found revision `d3e4f5a6b7c8`, 104 tables, 1,081 columns, zero rows after scoped cleanup; cluster fast-stopped. Original 13 did not need rerun; isolated regression 193 passed/20 persisted skipped. See TEST_RESULTS.
 
 ## DB-001 — Reconcile migration and installed schema
 

@@ -1,5 +1,17 @@
 # Source-defined database schema
 
+## DB-003B installed disposable schema (2026-12-03)
+
+Independent read-only connections after the corrected owner-role Alembic upgrade found revision `d3e4f5a6b7c8`, 104 application tables and 1,081 application columns, matching current metadata; all application tables were empty. `clinical_chat_operations` has 13 nonnull columns: bigint generated-by-default identity PK, integer actor/conversation FKs with `ON DELETE RESTRICT`, UUID key, bytea HMAC, smallint versions/status, JSONB response and timezone-aware timestamps. The database enforces unique `(actor_user_id, operation_type, key)`, type/HMAC-length/version/status checks, and a conversation index. Three operation indexes (PK, identity unique, conversation) were observed. The owner role owns the table and identity sequence; restricted test-role table DML and sequence USAGE/SELECT were verified. Existing appointment constraints/index, three public functions, four triggers and protected identity helper remained intact. This is disposable installed-schema evidence, not historical production-schema proof. Live fresh bootstrap and archive restore were not exercised.
+
+## DB-003 attempted upgrade (not installed, 2026-12-03)
+
+Read-only independent connections before and after the single Alembic attempt confirmed the approved disposable target at `c0d1e2f3a4b5`, 103 application tables, 1,068 columns and zero rows. The new operation table was absent afterward. Alembic printed an upgrade step and exited 0, but its connection guard had begun an implicit transaction; the uncommitted DDL appears to have rolled back on connection close. No migration retry or restore occurred. Source metadata remains 104 tables/1,081 columns; installed schema remains the old baseline. DB-003 installed verification and live fresh-bootstrap verification remain open.
+
+## BE-006B source migration (not installed)
+
+Source Alembic head is now `d3e4f5a6b7c8`, following `c0d1e2f3a4b5`. `clinical_chat_operations` stores only completed patient chat outcomes: bigint identity PK; integer actor and conversation FKs with `RESTRICT` deletion; operation type; UUID key; 32-byte HMAC digest and key/canonicalization versions; HTTP 200 and response schema version; JSONB patient-safe snapshot; timezone-aware creation/completion timestamps. Unique `(actor_user_id, operation_type, key)`, conversation index and type/version/digest/status checks are in the model and migration. Downgrade refuses to discard nonempty operation identity history. The existing disposable installation remains at the previously verified `c0d1e2f3a4b5`; no migration or connection occurred in BE-006B. DB-003 must verify upgrade and fresh-bootstrap compatibility separately.
+
 Purpose: catalog ORM table declarations and migrations. Owner: Codex. Updated: 2026-11-28. Source: [core models](../../backend/src/models.py), module model files and [migrations](../../backend/alembic/versions). Related: [architecture](SYSTEM_ARCHITECTURE.md), [deployment](DEPLOYMENT_GUIDE.md), [tasks](REMAINING_TASKS.md). Verification: static AST inspection only; installed schema and revision are NOT_VERIFIED. Dynamic declarations may not be extracted.
 
 ## Foundation and invariants
