@@ -1,4 +1,5 @@
 import os
+import time
 from typing import List, Dict, Any, Optional
 
 CLINICAL_SYSTEM_PROMPT = """You are HealthBot Clinical Decision Support Assistant, an AI healthcare consultation assistant in a hospital management system.
@@ -19,6 +20,14 @@ class ClinicalLLMService:
     def __init__(self):
         self.gemini_api_key = os.getenv("GEMINI_API_KEY")
         self.openai_api_key = os.getenv("OPENAI_API_KEY")
+
+    @staticmethod
+    def _timeout_seconds() -> int:
+        try:
+            value = int(os.getenv("HMS_CHAT_LLM_TIMEOUT_SECONDS", "12"))
+        except ValueError:
+            value = 12
+        return max(1, min(value, 15))
 
     def generate_patient_reply(
         self,
@@ -48,8 +57,8 @@ class ClinicalLLMService:
                 response = self._call_openai(user_message, urgency, category, conversation_history, rag_chunks)
                 if response:
                     return f"{emergency_prefix}{response}"
-        except Exception as e:
-            print(f"[WARNING] External LLM provider error: {e}. Falling back to clinical template.")
+        except Exception:
+            print("[WARNING] External LLM provider error; using clinical template.")
 
         # Fallback to bounded deterministic template
         fallback_reply = self._generate_fallback_template(user_message, urgency, category)
@@ -87,22 +96,26 @@ class ClinicalLLMService:
                 f"Patient Message: {user_message}"
             )
 
+            deadline = time.monotonic() + self._timeout_seconds()
             for cand in candidates:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
                 try:
                     model = genai.GenerativeModel(
                         model_name=cand,
                         system_instruction=CLINICAL_SYSTEM_PROMPT
                     )
                     chat = model.start_chat(history=chat_messages)
-                    response = chat.send_message(prompt)
+                    response = chat.send_message(prompt, request_options={"timeout": remaining})
                     if response and response.text:
                         return response.text.strip()
-                except Exception as model_err:
-                    print(f"[WARNING] Gemini model '{cand}' failed: {model_err}")
+                except Exception:
+                    print("[WARNING] Gemini response unavailable; trying bounded fallback.")
                     continue
             return None
-        except Exception as e:
-            print(f"[WARNING] Gemini generation setup failed: {e}")
+        except Exception:
+            print("[WARNING] Gemini generation setup failed.")
             return None
 
     def _call_openai(
@@ -115,7 +128,7 @@ class ClinicalLLMService:
     ) -> Optional[str]:
         try:
             from openai import OpenAI
-            client = OpenAI(api_key=self.openai_api_key)
+            client = OpenAI(api_key=self.openai_api_key, timeout=self._timeout_seconds())
             model_name = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
             messages = [{"role": "system", "content": CLINICAL_SYSTEM_PROMPT}]
@@ -140,8 +153,8 @@ class ClinicalLLMService:
                 max_tokens=400
             )
             return res.choices[0].message.content.strip()
-        except Exception as e:
-            print(f"[WARNING] OpenAI generation failed: {e}")
+        except Exception:
+            print("[WARNING] OpenAI generation failed.")
             return None
 
     def _generate_fallback_template(self, user_message: str, urgency: str, category: str) -> str:

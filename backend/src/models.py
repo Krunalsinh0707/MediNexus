@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Integer, String, Float, JSON, DateTime, ForeignKey, Enum, Text, Boolean, Date, text, Index, CheckConstraint
+from sqlalchemy import Column, Integer, BigInteger, SmallInteger, String, Float, JSON, DateTime, ForeignKey, Enum, Text, Boolean, Date, LargeBinary, Uuid, UniqueConstraint, Identity, text, Index, CheckConstraint
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import datetime
@@ -468,6 +469,35 @@ class ClinicalMessage(Base):
 
     conversation = relationship("ClinicalConversation", back_populates="messages")
     sender_user = relationship("User", foreign_keys=[sender_user_id])
+
+
+class ClinicalChatOperation(Base):
+    """A completed patient chat write, committed with its clinical effects."""
+
+    __tablename__ = "clinical_chat_operations"
+
+    id = Column(BigInteger, Identity(), primary_key=True)
+    actor_user_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    operation_type = Column(String(32), nullable=False)
+    key = Column(Uuid(as_uuid=True), nullable=False)
+    request_hmac = Column(LargeBinary(32), nullable=False)
+    hmac_key_version = Column(SmallInteger, nullable=False)
+    canonicalization_version = Column(SmallInteger, nullable=False)
+    conversation_id = Column(Integer, ForeignKey("clinical_conversations.id", ondelete="RESTRICT"), nullable=False)
+    response_status = Column(SmallInteger, nullable=False)
+    response_schema_version = Column(SmallInteger, nullable=False)
+    response_json = Column(JSON().with_variant(JSONB, "postgresql"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("actor_user_id", "operation_type", "key", name="uq_clinical_chat_operation_identity"),
+        Index("ix_clinical_chat_operations_conversation_id", "conversation_id"),
+        CheckConstraint("length(request_hmac) = 32", name="ck_clinical_chat_operation_hmac_length"),
+        CheckConstraint("operation_type IN ('conversation_create', 'patient_message')", name="ck_clinical_chat_operation_type"),
+        CheckConstraint("hmac_key_version > 0 AND canonicalization_version > 0 AND response_schema_version > 0", name="ck_clinical_chat_operation_versions"),
+        CheckConstraint("response_status = 200", name="ck_clinical_chat_operation_response_status"),
+    )
 
 class ClinicalAssignment(Base):
     __tablename__ = "clinical_assignments"

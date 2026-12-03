@@ -74,6 +74,25 @@ class PatientSafeConversationResponse(BaseModel):
     class Config:
         from_attributes = True
 
+
+class PatientWriteMessage(BaseModel):
+    id: int
+    body: str
+    created_at: Optional[str] = None
+
+
+class PatientMessageWriteResponse(BaseModel):
+    conversation_id: int
+    status: str
+    urgency: str
+    escalation_status: str
+    patient_message: PatientWriteMessage
+    assistant_message: PatientWriteMessage
+    intent: str
+    workflow_state: Optional[Dict[str, Any]] = None
+    clarification_options: Optional[List[str]] = None
+    action_result: Optional[Dict[str, Any]] = None
+
 class ClinicalEventResponse(BaseModel):
     id: int
     conversation_id: int

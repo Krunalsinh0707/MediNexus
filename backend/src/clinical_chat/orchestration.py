@@ -34,12 +34,15 @@ class ClinicalChatOrchestrator:
     ) -> ClinicalConversation:
         """Own creation and an optional first message in one transaction."""
         try:
-            return self._create_conversation(db, patient_id, title, initial_message)
+            conv = self.stage_conversation(db, patient_id, title, initial_message)
+            db.commit()
+            db.refresh(conv)
+            return conv
         except Exception:
             db.rollback()
             raise
 
-    def _create_conversation(
+    def stage_conversation(
         self,
         db: Session,
         patient_id: int,
@@ -85,7 +88,7 @@ class ClinicalChatOrchestrator:
             )
             db.add(welcome_msg)
 
-        db.commit()
+        db.flush()
         db.refresh(conv)
         return conv
 

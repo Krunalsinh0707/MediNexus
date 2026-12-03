@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status, Query, Header, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_, desc, exists, select
 from typing import Optional, List
@@ -22,6 +22,7 @@ from src.schemas.clinical_chat import (
     DoctorConversationDetailResponse, DoctorInboxResponse, DoctorInboxItem,
     ClinicalEventResponse, ClinicalAIAnalysisResponse
 )
+from src.clinical_chat import idempotency
 from src.clinical_chat.access_policy import (
     require_patient_role, require_doctor_role, require_admin_role,
     can_patient_access_conversation, can_doctor_access_conversation,
@@ -58,6 +59,30 @@ def _format_message(msg: ClinicalMessage) -> ClinicalMessageResponse:
     )
 
 
+def _patient_conversation_response(db: Session, conv: ClinicalConversation) -> PatientSafeConversationResponse:
+    messages = (db.query(ClinicalMessage)
+                .filter(ClinicalMessage.conversation_id == conv.id)
+                .order_by(ClinicalMessage.created_at.asc()).all())
+    return PatientSafeConversationResponse(
+        id=conv.id, title=conv.title, status=conv.status, urgency=conv.urgency,
+        escalation_status=conv.escalation_status, created_at=conv.created_at,
+        updated_at=conv.updated_at, resolved_at=conv.resolved_at,
+        messages=[_format_message(message) for message in messages],
+    )
+
+
+def _authorize_patient_conversation(db: Session, conversation_id: int | None, for_write: bool):
+    if conversation_id is None:
+        return None  # An initial creation has no conversation yet.
+    query = db.query(ClinicalConversation).filter(ClinicalConversation.id == conversation_id)
+    if for_write:
+        query = query.with_for_update()
+    conv = query.populate_existing().first()
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found", headers=idempotency.NO_STORE)
+    return conv
+
+
 # =========================================================================
 # Patient Endpoints
 # =========================================================================
@@ -65,13 +90,38 @@ def _format_message(msg: ClinicalMessage) -> ClinicalMessageResponse:
 @router.post("/conversations", response_model=PatientSafeConversationResponse)
 def create_patient_conversation(
     req: CreateConversationRequest,
+    response: Response = None,
     db: Session = Depends(get_db),
-    current_user: TokenData = Depends(require_patient_role)
+    current_user: TokenData = Depends(require_patient_role),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ):
     """
     Patient creates a new clinical consultation thread.
     Optionally includes an initial message processed through deterministic triage.
     """
+    if isinstance(idempotency_key, str):
+        response.headers["Cache-Control"] = "no-store"
+
+        def authorize(session, conversation_id, _for_write):
+            conv = _authorize_patient_conversation(session, conversation_id, False)
+            if conv is not None and not can_patient_access_conversation(conv, current_user.user_id):
+                raise HTTPException(status_code=403, detail="Access denied", headers=idempotency.NO_STORE)
+            return conv
+
+        def execute(session, _conversation):
+            conv = orchestrator.stage_conversation(
+                session, current_user.user_id, req.title, req.initial_message
+            )
+            return conv.id, _patient_conversation_response(session, conv)
+
+        snapshot, replayed = idempotency.execute_keyed(
+            db, actor_id=current_user.user_id, operation_type="conversation_create",
+            key_value=idempotency_key, request_fields=req.model_dump(),
+            conversation_id=None, authorize=authorize, execute=execute,
+        )
+        response.headers["Idempotency-Replayed"] = str(replayed).lower()
+        return snapshot
+
     conv = orchestrator.create_conversation(
         db=db,
         patient_id=current_user.user_id,
@@ -79,24 +129,32 @@ def create_patient_conversation(
         initial_message=req.initial_message
     )
 
-    messages = (
-        db.query(ClinicalMessage)
-        .filter(ClinicalMessage.conversation_id == conv.id)
-        .order_by(ClinicalMessage.created_at.asc())
-        .all()
-    )
+    return _patient_conversation_response(db, conv)
 
-    return PatientSafeConversationResponse(
-        id=conv.id,
-        title=conv.title,
-        status=conv.status,
-        urgency=conv.urgency,
-        escalation_status=conv.escalation_status,
-        created_at=conv.created_at,
-        updated_at=conv.updated_at,
-        resolved_at=conv.resolved_at,
-        messages=[_format_message(m) for m in messages]
+
+@router.get("/operations/{operation_type}/{key}")
+def get_patient_operation(
+    operation_type: str,
+    key: str,
+    response: Response = None,
+    db: Session = Depends(get_db),
+    current_user: TokenData = Depends(require_patient_role),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    def authorize(session, conversation_id, _for_write):
+        conv = _authorize_patient_conversation(session, conversation_id, False)
+        if conv is None or not can_patient_access_conversation(conv, current_user.user_id):
+            raise HTTPException(status_code=403, detail="Access denied", headers=idempotency.NO_STORE)
+        return conv
+
+    result = idempotency.reconcile(
+        db, actor_id=current_user.user_id, operation_type=operation_type,
+        key_value=key, authorize=authorize,
     )
+    if result is None:
+        return Response(status_code=202, headers={"Cache-Control": "no-store", "Retry-After": "2"})
+    return result
 
 
 @router.get("/conversations/my", response_model=List[PatientSafeConversationResponse])
@@ -321,21 +379,50 @@ def get_conversation_messages(
 def post_conversation_message(
     conversation_id: int,
     req: SendMessageRequest,
+    response: Response = None,
     db: Session = Depends(get_db),
-    current_user: TokenData = Depends(get_current_user)
+    current_user: TokenData = Depends(get_current_user),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ):
     """
     Submits a message to an existing conversation.
     If sent by patient: runs classification, routing, and assistant reply.
     If sent by clinician: records doctor reply and notifies patient.
     """
+    user_role = (current_user.role or "").lower()
+    if isinstance(idempotency_key, str) and user_role in ["patient", "user"]:
+        response.headers["Cache-Control"] = "no-store"
+
+        def authorize(session, target_id, for_write):
+            conv = _authorize_patient_conversation(session, target_id, for_write)
+            if not can_patient_access_conversation(conv, current_user.user_id):
+                raise HTTPException(status_code=403, detail="Access denied", headers=idempotency.NO_STORE)
+            if for_write and conv.status == "RESOLVED":
+                raise HTTPException(status_code=409, detail="Resolved conversations cannot receive messages", headers=idempotency.NO_STORE)
+            return conv
+
+        # Check ownership before taking an operation lock, then recheck afterward.
+        authorize(db, conversation_id, False)
+
+        def execute(session, conv):
+            result = orchestrator._process_patient_message(
+                session, conv, current_user.user_id, req.message
+            )
+            return conv.id, result
+
+        snapshot, replayed = idempotency.execute_keyed(
+            db, actor_id=current_user.user_id, operation_type="patient_message",
+            key_value=idempotency_key, request_fields=req.model_dump(),
+            conversation_id=conversation_id, authorize=authorize, execute=execute,
+        )
+        response.headers["Idempotency-Replayed"] = str(replayed).lower()
+        return snapshot
+
     conv = db.query(ClinicalConversation).filter(ClinicalConversation.id == conversation_id).with_for_update().populate_existing().first()
     if not conv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
     if conv.status == "RESOLVED":
         raise HTTPException(status_code=409, detail="Resolved conversations cannot receive messages")
-
-    user_role = (current_user.role or "").lower()
 
     if user_role in ["patient", "user"]:
         if not can_patient_access_conversation(conv, current_user.user_id):
