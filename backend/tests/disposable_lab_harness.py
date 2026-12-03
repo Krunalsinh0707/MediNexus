@@ -28,7 +28,7 @@ DISPOSABLE_DATABASE = "medinexus_lab_disposable_test"
 HOST_PORT = 15432
 SERVER_PORT = 15432
 TEST_ROLE = "medinexus_db002_test"
-EXPECTED_HEAD = "c0d1e2f3a4b5"
+EXPECTED_HEAD = "d3e4f5a6b7c8"
 NATIVE_DATA_DIRECTORY = Path("D:/MediNexus-TestDB/db002/pgdata")
 
 
@@ -145,6 +145,52 @@ def verify_required_objects(connection):
         raise IntegrationSafetyError("Disposable appointment index definition differs")
 
 
+def verify_operation_objects(connection):
+    """Require the installed operation identity, checks, index and test grants."""
+    definitions = dict(connection.execute(text(
+        "SELECT conname, pg_get_constraintdef(oid) FROM pg_catalog.pg_constraint "
+        "WHERE conrelid='public.clinical_chat_operations'::regclass"
+    )).all())
+    required = {
+        "clinical_chat_operations_pkey": ("PRIMARY KEY (id)",),
+        "clinical_chat_operations_actor_user_id_fkey": ("REFERENCES users(id)", "ON DELETE RESTRICT"),
+        "clinical_chat_operations_conversation_id_fkey": ("REFERENCES clinical_conversations(id)", "ON DELETE RESTRICT"),
+        "uq_clinical_chat_operation_identity": ("UNIQUE (actor_user_id, operation_type, key)",),
+        "ck_clinical_chat_operation_type": ("conversation_create", "patient_message"),
+        "ck_clinical_chat_operation_hmac_length": ("length(request_hmac) = 32",),
+        "ck_clinical_chat_operation_versions": ("hmac_key_version > 0", "canonicalization_version > 0", "response_schema_version > 0"),
+        "ck_clinical_chat_operation_response_status": ("response_status = 200",),
+    }
+    if any(name not in definitions or not all(part in definitions[name] for part in parts)
+           for name, parts in required.items()):
+        raise IntegrationSafetyError("Disposable operation constraints differ")
+    indexes = dict(connection.execute(text(
+        "SELECT indexname, indexdef FROM pg_catalog.pg_indexes "
+        "WHERE schemaname='public' AND tablename='clinical_chat_operations'"
+    )).all())
+    conversation_index = indexes.get("ix_clinical_chat_operations_conversation_id", "")
+    identity_index = indexes.get("uq_clinical_chat_operation_identity", "")
+    if "(conversation_id)" not in conversation_index or \
+       "UNIQUE" not in identity_index or \
+       "(actor_user_id, operation_type, key)" not in identity_index:
+        raise IntegrationSafetyError("Disposable operation indexes differ")
+    sequence = connection.execute(text(
+        "SELECT pg_get_serial_sequence('public.clinical_chat_operations','id')"
+    )).scalar_one()
+    if sequence != "public.clinical_chat_operations_id_seq":
+        raise IntegrationSafetyError("Disposable operation identity sequence differs")
+    grants = connection.execute(text(
+        "SELECT has_table_privilege(current_user,'public.clinical_chat_operations','SELECT'), "
+        "has_table_privilege(current_user,'public.clinical_chat_operations','INSERT'), "
+        "has_table_privilege(current_user,'public.clinical_chat_operations','UPDATE'), "
+        "has_table_privilege(current_user,'public.clinical_chat_operations','DELETE'), "
+        "has_sequence_privilege(current_user,'public.clinical_chat_operations_id_seq','USAGE'), "
+        "has_sequence_privilege(current_user,'public.clinical_chat_operations_id_seq','SELECT')"
+    )).one()
+    if not all(grants):
+        raise IntegrationSafetyError("Disposable operation privileges differ")
+
+
 def verify_schema_layout(connection, metadata):
     """Reject missing or unrelated public tables and model columns."""
     expected_tables = set(metadata.tables)
@@ -175,6 +221,7 @@ def read_only_snapshot(engine, url, table_names, system_id):
             verify_identity(connection, url, system_id)
             verify_schema_layout(connection, current_metadata())
             verify_required_objects(connection)
+            verify_operation_objects(connection)
             return fingerprint_rows(connection, table_names)
 
 
@@ -222,6 +269,7 @@ def orm_rollback_scope(environ=None):
                     verify_identity(connection, url, system_id)
                     verify_schema_layout(connection, current_metadata())
                     verify_required_objects(connection)
+                    verify_operation_objects(connection)
                     # Close the gap between the independent snapshot and this connection.
                     require_empty_rows(fingerprint_rows(connection, tables))
                     event.listen(connection, "before_cursor_execute", reject_schema_write)

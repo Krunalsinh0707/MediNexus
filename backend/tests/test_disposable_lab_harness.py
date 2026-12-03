@@ -74,6 +74,9 @@ class Result:
     def all(self):
         return self.value
 
+    def one(self):
+        return self.value
+
 
 class IdentityConnection:
     def __init__(self, **values):
@@ -187,9 +190,70 @@ def test_snapshot_confirms_read_only_mode_before_identity_and_fingerprint(monkey
     monkeypatch.setattr(harness, "fingerprint_rows", lambda *_args: calls.append("fingerprint") or {})
     engine = SimpleNamespace(connect=Connection)
     monkeypatch.setattr(harness, "verify_required_objects", lambda *_args: calls.append("objects"))
+    monkeypatch.setattr(harness, "verify_operation_objects", lambda *_args: calls.append("operation"))
     assert harness.read_only_snapshot(engine, make_url(URL), ("users",), SYSTEM_ID) == {}
     assert calls == ["SET TRANSACTION READ ONLY", "SELECT current_setting('transaction_read_only')",
-                     "identity", "schema", "objects", "fingerprint"]
+                     "identity", "schema", "objects", "operation", "fingerprint"]
+
+
+def test_operation_schema_and_grants_fail_closed():
+    definitions = {
+        "clinical_chat_operations_pkey": "PRIMARY KEY (id)",
+        "clinical_chat_operations_actor_user_id_fkey": "FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT",
+        "clinical_chat_operations_conversation_id_fkey": "FOREIGN KEY (conversation_id) REFERENCES clinical_conversations(id) ON DELETE RESTRICT",
+        "uq_clinical_chat_operation_identity": "UNIQUE (actor_user_id, operation_type, key)",
+        "ck_clinical_chat_operation_type": "CHECK (operation_type IN ('conversation_create', 'patient_message'))",
+        "ck_clinical_chat_operation_hmac_length": "CHECK (length(request_hmac) = 32)",
+        "ck_clinical_chat_operation_versions": "CHECK (hmac_key_version > 0 AND canonicalization_version > 0 AND response_schema_version > 0)",
+        "ck_clinical_chat_operation_response_status": "CHECK (response_status = 200)",
+    }
+    indexes = {
+        "ix_clinical_chat_operations_conversation_id": "CREATE INDEX ON clinical_chat_operations (conversation_id)",
+        "uq_clinical_chat_operation_identity": "CREATE UNIQUE INDEX ON clinical_chat_operations (actor_user_id, operation_type, key)",
+    }
+
+    class Catalog:
+        def __init__(self):
+            self.constraints = definitions.copy()
+            self.indexes = indexes.copy()
+            self.sequence = "public.clinical_chat_operations_id_seq"
+            self.grants = (True,) * 6
+
+        def execute(self, statement):
+            query = str(statement)
+            if "pg_catalog.pg_constraint" in query:
+                return Result(list(self.constraints.items()))
+            if "pg_catalog.pg_indexes" in query:
+                return Result(list(self.indexes.items()))
+            if "pg_get_serial_sequence" in query:
+                return Result(self.sequence)
+            return Result(self.grants)
+
+    valid = Catalog()
+    harness.verify_operation_objects(valid)
+    missing = Catalog()
+    del missing.constraints["uq_clinical_chat_operation_identity"]
+    with pytest.raises(harness.IntegrationSafetyError, match="constraints"):
+        harness.verify_operation_objects(missing)
+    bad_index = Catalog()
+    bad_index.indexes["ix_clinical_chat_operations_conversation_id"] = "wrong"
+    with pytest.raises(harness.IntegrationSafetyError, match="indexes"):
+        harness.verify_operation_objects(bad_index)
+    bad_sequence = Catalog()
+    bad_sequence.sequence = "public.other_seq"
+    with pytest.raises(harness.IntegrationSafetyError, match="sequence"):
+        harness.verify_operation_objects(bad_sequence)
+    bad_grants = Catalog()
+    bad_grants.grants = (True, True, True, True, False, True)
+    with pytest.raises(harness.IntegrationSafetyError, match="privileges"):
+        harness.verify_operation_objects(bad_grants)
+
+
+def test_disposable_harness_requires_installed_operation_revision():
+    assert harness.EXPECTED_HEAD == "d3e4f5a6b7c8"
+    with pytest.raises(harness.IntegrationSafetyError, match="expected head"):
+        harness.verify_identity(IdentityConnection(**{"version_num": ["c0d1e2f3a4b5"]}),
+                                make_url(URL), SYSTEM_ID)
 
 
 def test_required_clinical_objects_fail_closed():
@@ -346,6 +410,7 @@ def mock_scope(monkeypatch, snapshots=None, live_rows=None):
     monkeypatch.setattr(harness, "verify_identity", lambda *_args: None)
     monkeypatch.setattr(harness, "verify_schema_layout", lambda *_args: None)
     monkeypatch.setattr(harness, "verify_required_objects", lambda *_args: None)
+    monkeypatch.setattr(harness, "verify_operation_objects", lambda *_args: None)
     monkeypatch.setattr(harness, "fingerprint_rows", lambda *_args: live_rows or {"users": (0, "hash")})
     monkeypatch.setattr(harness, "block_test_side_effects", nullcontext)
     monkeypatch.setattr(harness.event, "listen", lambda *_args: None)

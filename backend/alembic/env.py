@@ -71,12 +71,16 @@ def run_migrations_online() -> None:
     connectable = get_sqlalchemy_engine()
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection, target_metadata=target_metadata
-        )
+        if os.getenv("HMS_DB003_GUARDED_UPGRADE") == "1":
+            from src.db003_migration_guard import run_db003_guarded_migration
+            run_db003_guarded_migration(connection, connectable.url, context, target_metadata)
+        else:
+            context.configure(
+                connection=connection, target_metadata=target_metadata
+            )
 
-        with context.begin_transaction():
-            context.run_migrations()
+            with context.begin_transaction():
+                context.run_migrations()
 
 
 if context.is_offline_mode():
