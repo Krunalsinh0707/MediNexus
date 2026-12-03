@@ -1,5 +1,9 @@
 # Project status dashboard
 
+## SEC-001B containment (2026-12-03)
+
+The operator reports four public sample uploads with no identifiable patient information observed and confirms public GitHub visibility. Provenance, licensing, redistribution permission and current remote availability are unverified. Four `backend/uploads/` paths were removed from current Git tracking while working files remain ignored. Both affected CHECKPOINT-002 backup ACLs are restricted to operator/SYSTEM/Administrators. A tracked-upload check and synthetic tests passed. Historical Git objects and possible public copies remain; SEC-001 is IN_PROGRESS pending SEC-001C. No breach is confirmed. QA-009, BE-006, DB-002 and DB-001 statuses are unchanged.
+
 Purpose: concise source-grounded progress and next action. Owner: project coordinator. Updated: 2026-11-28. Source: [API registration](../../backend/src/api.py), [React routes](../../frontend/src/App.jsx), [Git baseline](../../README.md), [task register](REMAINING_TASKS.md). Related: [tasks](REMAINING_TASKS.md), [test results](TEST_RESULTS.md). Verification: source inspection only for DOC-001; runtime, installed schema and E2E state are NOT_VERIFIED.
 
 ## Repository baseline

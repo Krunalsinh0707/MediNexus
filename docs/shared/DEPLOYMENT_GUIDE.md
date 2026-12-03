@@ -1,5 +1,9 @@
 # Deployment and operations guide
 
+## Runtime upload tracking guard
+
+Before a repository checkpoint or publication, run `python backend/scripts/check_tracked_uploads.py` from any directory. It inspects Git's tracked paths and fails if `uploads/` or `backend/uploads/` contains tracked files. Approved synthetic test fixtures belong under `backend/tests/fixtures/`; runtime uploads must stay outside Git. Existing `.gitignore` rules cover both runtime roots but cannot untrack committed files. Historical exposure and redistribution rights require a separate SEC-001 decision.
+
 Purpose: source-backed setup inventory and pending operational checks, not a production runbook approval. Owner: operator with Codex for backend and Antigravity for frontend. Updated: 2026-11-28. Source: [backend launcher](../../run_backend.ps1), [Compose](../../docker-compose.yml), [backend Dockerfile](../../backend/Dockerfile), [frontend Dockerfile](../../frontend/Dockerfile), [Alembic environment](../../backend/alembic/env.py), [backup notes](../../backend/docs/backup_restore.md), [frontend package](../../frontend/package.json). Related: [schema](DATABASE_SCHEMA.md), [safety](SECURITY_AND_CLINICAL_SAFETY.md), [operations task](REMAINING_TASKS.md). Verification: source inspection only; no startup, migration, health request, backup or restore was executed for DOC-001.
 
 ## Prerequisites and configuration

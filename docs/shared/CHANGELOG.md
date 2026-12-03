@@ -1,5 +1,9 @@
 # Coordinated development changelog
 
+## 2026-12-03 — SEC-001B — Clinical upload containment
+
+Removed four `backend/uploads/` paths from the current index with `--cached`, preserving ignored working copies. Restricted two CHECKPOINT-002 backup trees to operator/SYSTEM/Administrators and verified descendant ACLs, file hashes and Git blobs. Added a tracked-upload guard and 12 path-only tests; 24 focused tests passed with a synthetic signing key. Operator reports public samples with no identifiers observed and public GitHub visibility; provenance, licensing and remote availability remain unresolved. No history rewrite, push or database operation.
+
 Purpose: concise chronological record of agent-coordinated changes. Owner: ChatGPT coordinator; each task owner contributes an entry. Updated: 2026-11-28. Source: [Git history](../../README.md), [shared documentation index](README.md), current DOC-001 source assessment. Related: [status](PROJECT_STATUS.md), [tasks](REMAINING_TASKS.md), [test register](TEST_RESULTS.md). Verification: no application test or database operation ran in this documentation task; Git historical changes are not reconstructed without evidence.
 
 Entries are newest first. For each future entry record date, task ID, agent, summary, affected files, API changes, database changes, exact test run ID/result, limits, related ADR and remaining issue IDs. Do not infer deployment from a source change.

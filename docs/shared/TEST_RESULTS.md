@@ -1,5 +1,9 @@
 # Test and verification register
 
+## SEC-001B focused verification (2026-12-03)
+
+From `backend/`, with `PYTHON_DOTENV_DISABLED=1`, application database URL variables cleared, and a synthetic `SECRET_KEY`, ran `.\venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_tracked_uploads_guard.py tests/test_file_upload_security.py tests/test_medical_report_upload_status.py`: **24 passed, 0 failed, 0 skipped (4.10s)**. The first attempt without `SECRET_KEY` stopped during collection in two upload modules; no tests ran in that attempt. `.\venv\Scripts\python.exe scripts/check_tracked_uploads.py` passed against the actual index. No database, clinical document contents or external service was accessed.
+
 Purpose: authoritative evidence ledger; prevent source presence or historical claims from being mistaken for current verification. Owner: QA coordinator, with each implementing agent entering its runs. Updated: 2026-11-28. Source: [backend tests](../../backend/tests), [frontend package scripts](../../frontend/package.json), [integration harness](../../backend/tests/integration_harness.py), [disposable lab harness](../../backend/tests/disposable_lab_harness.py). Related: [status](PROJECT_STATUS.md), [tasks](REMAINING_TASKS.md), [safety](SECURITY_AND_CLINICAL_SAFETY.md). Verification: no application tests were run for DOC-001.
 
 ## Baseline evidence
