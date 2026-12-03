@@ -17,7 +17,7 @@ import disposable_lab_harness as harness
 
 
 SYSTEM_ID = "1234567890123456789"
-URL = "postgresql+psycopg://medinexus_db002_test@127.0.0.1:55432/medinexus_lab_disposable_test"
+URL = "postgresql+psycopg://medinexus_db002_test@127.0.0.1:15432/medinexus_lab_disposable_test"
 ENV = {
     "HMS_DISPOSABLE_LAB_TESTS": "1",
     "PYTHON_DOTENV_DISABLED": "1",
@@ -42,13 +42,13 @@ ENV = {
     {"HMS_DATABASE_URL": "application-target-must-not-be-used"},
     {"DATABASE_URL": "fallback-target-must-not-be-used"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL":
-     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:55432/medinexus"},
+     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:15432/medinexus"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL":
-     "postgresql+psycopg://medinexus_db002_test@localhost:55432/medinexus_lab_disposable_test"},
+     "postgresql+psycopg://medinexus_db002_test@localhost:15432/medinexus_lab_disposable_test"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL":
-     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:5432/medinexus_lab_disposable_test"},
+     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:55432/medinexus_lab_disposable_test"},
     {"HMS_DISPOSABLE_LAB_DATABASE_URL":
-     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:55432/medinexus_lab_disposable_test?host=other"},
+     "postgresql+psycopg://medinexus_db002_test@127.0.0.1:15432/medinexus_lab_disposable_test?host=other"},
 ])
 def test_exact_process_target_guard_rejects_unsafe_configuration(change):
     with pytest.raises(harness.IntegrationSafetyError):
@@ -58,7 +58,7 @@ def test_exact_process_target_guard_rejects_unsafe_configuration(change):
 def test_target_guard_accepts_only_explicit_disposable_url():
     url = harness.require_target(ENV)
     assert (url.host, url.port, url.database, url.username) == (
-        "127.0.0.1", 55432, harness.DISPOSABLE_DATABASE, harness.TEST_ROLE)
+        "127.0.0.1", 15432, harness.DISPOSABLE_DATABASE, harness.TEST_ROLE)
 
 
 class Result:
@@ -80,9 +80,9 @@ class IdentityConnection:
         self.values = {
             "current_database()": harness.DISPOSABLE_DATABASE,
             "inet_server_addr()": "127.0.0.1",
-            "inet_server_port()": 55432,
+            "inet_server_port()": 15432,
             "current_user": harness.TEST_ROLE,
-            "data_directory": harness.NATIVE_DATA_DIRECTORY.as_posix(),
+            "db002_identity.data_directory": harness.NATIVE_DATA_DIRECTORY.as_posix(),
             "system_identifier": SYSTEM_ID,
             "current_schema()": "public",
             "version_num": [harness.EXPECTED_HEAD],
@@ -99,9 +99,9 @@ class IdentityConnection:
 @pytest.mark.parametrize("value", [
     {"current_database()": "medinexus"},
     {"inet_server_addr()": "127.0.0.2"},
-    {"inet_server_port()": 5432},
+    {"inet_server_port()": 55432},
     {"current_user": "other"},
-    {"data_directory": "D:/other/pgdata"},
+    {"db002_identity.data_directory": "D:/other/pgdata"},
     {"system_identifier": "9999999999999999999"},
     {"current_schema()": "other"},
     {"version_num": ["a8b9c0d1e2f3"]},
@@ -119,6 +119,28 @@ def test_connected_identity_accepts_exact_target_and_head():
     connection = IdentityConnection()
     harness.verify_identity(connection, make_url(URL), SYSTEM_ID)
     assert len(connection.queries) == 8
+    assert "SELECT db002_identity.data_directory()" in connection.queries
+    assert not any("current_setting('data_directory')" in query for query in connection.queries)
+
+
+def test_missing_privileged_directory_evidence_fails_closed():
+    connection = IdentityConnection(**{"db002_identity.data_directory": None})
+    with pytest.raises(harness.IntegrationSafetyError, match="data directory"):
+        harness.verify_identity(connection, make_url(URL), SYSTEM_ID)
+    assert all("alembic_version" not in query for query in connection.queries)
+
+
+def test_denied_directory_evidence_stops_before_schema_queries():
+    class DeniedDirectory(IdentityConnection):
+        def execute(self, statement):
+            if "db002_identity.data_directory" in str(statement):
+                raise PermissionError("privileged identity evidence unavailable")
+            return super().execute(statement)
+
+    connection = DeniedDirectory()
+    with pytest.raises(PermissionError):
+        harness.verify_identity(connection, make_url(URL), SYSTEM_ID)
+    assert all("alembic_version" not in query for query in connection.queries)
 
 
 def test_schema_layout_rejects_missing_columns_and_unrelated_tables():

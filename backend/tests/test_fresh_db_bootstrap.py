@@ -252,3 +252,199 @@ def test_empty_guard_catalog_query_covers_explicit_object_gaps():
     assert "t.typelem = 0" in query
     assert "e.extnamespace" in query
     assert "n.nspname NOT IN ('pg_catalog', 'information_schema')" in query
+
+
+class DB002Connection:
+    def __init__(self, role=bootstrap_fresh_db.DB002_ADMIN, **changes):
+        self.role = role
+        self.values = dict(
+            database=bootstrap_fresh_db.DB002_DATABASE,
+            address=bootstrap_fresh_db.DB002_HOST,
+            port=bootstrap_fresh_db.DB002_PORT,
+            system_id=bootstrap_fresh_db.DB002_SYSTEM_ID,
+            started="fixed-postmaster-start",
+            data_dir="D:/MediNexus-TestDB/db002/pgdata",
+            schema_owner=bootstrap_fresh_db.DB002_ADMIN,
+            schema_acl=[
+                (bootstrap_fresh_db.DB002_ADMIN, "USAGE", bootstrap_fresh_db.DB002_ADMIN, False),
+                (bootstrap_fresh_db.DB002_ADMIN, "CREATE", bootstrap_fresh_db.DB002_ADMIN, False),
+                ("medinexus_db002_test", "USAGE", bootstrap_fresh_db.DB002_ADMIN, False),
+            ],
+            functions=[(
+                42, 0, "", "text", "sql", bootstrap_fresh_db.DB002_ADMIN,
+                True, bootstrap_fresh_db.DB002_HELPER_SOURCE, ["search_path=pg_catalog"],
+            )],
+            function_acl=[
+                (bootstrap_fresh_db.DB002_ADMIN, "EXECUTE", bootstrap_fresh_db.DB002_ADMIN, False),
+                ("medinexus_db002_test", "EXECUTE", bootstrap_fresh_db.DB002_ADMIN, False),
+            ],
+            schema_create=False,
+        )
+        self.values.update(changes)
+
+    def execute(self, statement, params=None):
+        sql = str(statement)
+        value = self.values
+        if "SELECT current_database()" in sql:
+            return ScalarResult(scalar=value["database"])
+        if "SELECT current_user" in sql:
+            return ScalarResult(scalar=self.role)
+        if "SELECT inet_server_addr()" in sql:
+            return ScalarResult(scalar=value["address"])
+        if "SELECT inet_server_port()" in sql:
+            return ScalarResult(scalar=value["port"])
+        if "system_identifier::text" in sql:
+            return ScalarResult(scalar=value["system_id"])
+        if "pg_postmaster_start_time()" in sql:
+            return ScalarResult(scalar=value["started"])
+        if "current_setting('data_directory')" in sql:
+            return ScalarResult(scalar=value["data_dir"])
+        if "n.oid, r.rolname" in sql:
+            return ScalarResult(rows=[(41, value["schema_owner"])])
+        if "aclexplode(n.nspacl)" in sql:
+            return ScalarResult(rows=value["schema_acl"])
+        if "p.oid, p.pronargs" in sql:
+            return ScalarResult(rows=value["functions"])
+        if "aclexplode(p.proacl)" in sql:
+            return ScalarResult(rows=value["function_acl"])
+        if "has_schema_privilege('medinexus_db002_owner'" in sql:
+            return ScalarResult(scalar=value["schema_create"])
+        raise AssertionError(sql)
+
+    def exec_driver_sql(self, sql):
+        assert sql == "SET TRANSACTION READ ONLY"
+
+    def begin(self):
+        return FakeTransaction()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+def _db002_url(role):
+    return (f"postgresql+psycopg://{role}@127.0.0.1:15432/"
+            "medinexus_lab_disposable_test")
+
+
+def _db002_evidence_setup(monkeypatch, admin=None, owner=None):
+    admin = admin or DB002Connection()
+    owner = owner or DB002Connection(role=bootstrap_fresh_db.DB002_OWNER)
+
+    class AdminEngine:
+        def connect(self):
+            return admin
+
+        def dispose(self):
+            pass
+
+    monkeypatch.setattr(bootstrap_fresh_db, "create_engine", lambda *_, **__: AdminEngine())
+    monkeypatch.setenv("HMS_DB002_FRESH_BOOTSTRAP", "1")
+    monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
+    monkeypatch.setenv("HMS_DB002_APPROVED_SYSTEM_ID", bootstrap_fresh_db.DB002_SYSTEM_ID)
+    monkeypatch.setenv("HMS_DB002_MAINTENANCE_URL", _db002_url(bootstrap_fresh_db.DB002_ADMIN))
+    monkeypatch.delenv("HMS_DATABASE_URL", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    return owner
+
+
+def test_db002_verified_helper_is_only_allowed_existing_object(monkeypatch):
+    owner = _db002_evidence_setup(monkeypatch)
+    assert bootstrap_fresh_db._db002_evidence(owner, _db002_url(bootstrap_fresh_db.DB002_OWNER))
+    bootstrap_fresh_db.assert_database_empty(EmptyDatabaseConnection(
+        schemas=[("db002_identity",)],
+        objects=[("db002_identity", "data_directory", "routine")]),
+        verified_db002_helper=True)
+    with pytest.raises(bootstrap_fresh_db.UnsafeDatabase):
+        bootstrap_fresh_db.assert_database_empty(EmptyDatabaseConnection(
+            schemas=[("db002_identity",)],
+            objects=[("db002_identity", "data_directory", "routine")]))
+
+
+@pytest.mark.parametrize("extra", [
+    ("db002_identity", "other_function", "routine"),
+    ("db002_identity", "other_table", "r"),
+    ("db002_identity", "other_sequence", "S"),
+    ("db002_identity", "other_type", "type"),
+    ("public", "users", "r"),
+])
+def test_db002_rejects_extra_objects(extra):
+    with pytest.raises(bootstrap_fresh_db.UnsafeDatabase):
+        bootstrap_fresh_db.assert_database_empty(EmptyDatabaseConnection(
+            schemas=[("db002_identity",)],
+            objects=[bootstrap_fresh_db.DB002_HELPER_OBJECT, extra]),
+            verified_db002_helper=True)
+
+
+def test_db002_rejects_other_schemas_or_alembic_state():
+    for connection in (
+        EmptyDatabaseConnection(schemas=[("db002_identity",), ("other",)],
+                                objects=[bootstrap_fresh_db.DB002_HELPER_OBJECT]),
+        EmptyDatabaseConnection(schemas=[("db002_identity",)],
+                                objects=[bootstrap_fresh_db.DB002_HELPER_OBJECT],
+                                version_table="alembic_version"),
+        EmptyDatabaseConnection(schemas=[("db002_identity",)], objects=[]),
+    ):
+        with pytest.raises(bootstrap_fresh_db.UnsafeDatabase):
+            bootstrap_fresh_db.assert_database_empty(connection, verified_db002_helper=True)
+
+
+@pytest.mark.parametrize("url", [
+    _db002_url("wrong_role"),
+    "postgresql+psycopg://medinexus_db002_owner@127.0.0.1:55432/medinexus_lab_disposable_test",
+    "postgresql+psycopg://medinexus_db002_owner@localhost:15432/medinexus_lab_disposable_test",
+    "postgresql+psycopg://medinexus_db002_owner@127.0.0.1:15432/other_database",
+    "postgresql+psycopg://medinexus_db002_owner:secret@127.0.0.1:15432/medinexus_lab_disposable_test",
+])
+def test_db002_rejects_wrong_url(monkeypatch, url):
+    owner = _db002_evidence_setup(monkeypatch)
+    with pytest.raises(bootstrap_fresh_db.UnsafeDatabase):
+        bootstrap_fresh_db._db002_evidence(owner, url)
+
+
+@pytest.mark.parametrize("name,value", [
+    ("HMS_DB002_FRESH_BOOTSTRAP", ""),
+    ("PYTHON_DOTENV_DISABLED", ""),
+    ("HMS_DB002_APPROVED_SYSTEM_ID", "wrong"),
+    ("HMS_DB002_MAINTENANCE_URL", ""),
+    ("HMS_DATABASE_URL", "unexpected"),
+])
+def test_db002_rejects_missing_isolation_or_evidence(monkeypatch, name, value):
+    owner = _db002_evidence_setup(monkeypatch)
+    monkeypatch.setenv(name, value)
+    with pytest.raises(bootstrap_fresh_db.UnsafeDatabase):
+        bootstrap_fresh_db._db002_evidence(owner, _db002_url(bootstrap_fresh_db.DB002_OWNER))
+
+
+@pytest.mark.parametrize("change", [
+    {"data_dir": "D:/other/pgdata"},
+    {"system_id": "9999999999999999999"},
+    {"schema_owner": "medinexus_db002_owner"},
+    {"functions": []},
+    {"functions": [(42, 1, "x integer", "text", "sql", bootstrap_fresh_db.DB002_ADMIN,
+                    True, bootstrap_fresh_db.DB002_HELPER_SOURCE, ["search_path=pg_catalog"])]},
+    {"functions": [(42, 0, "", "text", "sql", bootstrap_fresh_db.DB002_ADMIN,
+                    True, "SELECT current_setting('data_directory')", ["search_path=pg_catalog"])]},
+    {"functions": [(42, 0, "", "text", "sql", bootstrap_fresh_db.DB002_ADMIN,
+                    False, bootstrap_fresh_db.DB002_HELPER_SOURCE, ["search_path=pg_catalog"])]},
+    {"functions": [(42, 0, "", "text", "sql", bootstrap_fresh_db.DB002_ADMIN,
+                    True, bootstrap_fresh_db.DB002_HELPER_SOURCE, ["search_path=public"])]},
+    {"schema_acl": [("PUBLIC", "USAGE", bootstrap_fresh_db.DB002_ADMIN, False)]},
+    {"function_acl": [("PUBLIC", "EXECUTE", bootstrap_fresh_db.DB002_ADMIN, False)]},
+    {"schema_create": True},
+])
+def test_db002_rejects_bad_helper_or_identity(monkeypatch, change):
+    admin = DB002Connection(**change)
+    owner = _db002_evidence_setup(monkeypatch, admin=admin)
+    with pytest.raises(bootstrap_fresh_db.UnsafeDatabase):
+        bootstrap_fresh_db._db002_evidence(owner, _db002_url(bootstrap_fresh_db.DB002_OWNER))
+
+
+def test_db002_rejects_owner_on_different_postmaster(monkeypatch):
+    owner = _db002_evidence_setup(monkeypatch,
+        owner=DB002Connection(role=bootstrap_fresh_db.DB002_OWNER,
+                              started="different-postmaster-start"))
+    with pytest.raises(bootstrap_fresh_db.UnsafeDatabase):
+        bootstrap_fresh_db._db002_evidence(owner, _db002_url(bootstrap_fresh_db.DB002_OWNER))

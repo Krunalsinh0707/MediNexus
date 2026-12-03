@@ -1,5 +1,7 @@
 # Disposable laboratory integration harness
 
+DB-002B.3 (2026-11-30): the restricted test role cannot read `data_directory` directly. One maintenance-owned `db002_identity.data_directory()` SECURITY DEFINER function is installed in a protected schema, with test-only USAGE/EXECUTE and no PUBLIC access. The harness compares its result with the fixed approved path on each connection, alongside a direct system identifier check. Live restricted identity verification passed. Application schema/revision guards will remain blocked until separately approved bootstrap. See the native runbook.
+
 `tests/disposable_lab_harness.py` is preparation for one laboratory specimen
 rollback proof. It does not create a database or connect on import. The
 existing `tests/integration_harness.py` remains pinned to `medinexus` and must
@@ -14,10 +16,10 @@ exact database name, endpoint and role separately. The test process must set
 `HMS_DISPOSABLE_LAB_APPROVED_SYSTEM_ID` from independent instance verification,
 an isolated `HMS_DISPOSABLE_LAB_UPLOAD_ROOT` under the OS temp root, and
 `HMS_DISPOSABLE_LAB_DATABASE_URL` explicitly. The URL must use
-`postgresql+psycopg`, host `127.0.0.1`, native server port `55432`, the exact
+`postgresql+psycopg`, host `127.0.0.1`, native server port `15432`, the exact
 database name and role, and no query overrides. `HMS_DATABASE_URL` and
 `DATABASE_URL` must be absent. The connected PostgreSQL internal port is
-`55432` for the selected native cluster; the harness also checks its exact
+`15432` for the selected native cluster; the harness also checks its exact
 `D:/MediNexus-TestDB/db002/pgdata` data directory, cluster system ID, role,
 public schema, sole
 Alembic head `c0d1e2f3a4b5`, appointment guards and identity/review objects.

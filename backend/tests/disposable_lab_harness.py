@@ -25,8 +25,8 @@ from src.schema_registry import current_metadata
 
 # This is a candidate, not authorization to create or use a database.
 DISPOSABLE_DATABASE = "medinexus_lab_disposable_test"
-HOST_PORT = 55432
-SERVER_PORT = 55432
+HOST_PORT = 15432
+SERVER_PORT = 15432
 TEST_ROLE = "medinexus_db002_test"
 EXPECTED_HEAD = "c0d1e2f3a4b5"
 NATIVE_DATA_DIRECTORY = Path("D:/MediNexus-TestDB/db002/pgdata")
@@ -73,8 +73,8 @@ def require_target(environ=None):
     return url
 
 
-def verify_identity(connection, url, system_id):
-    """Inspect the connected endpoint before any application-table query."""
+def verify_connected_target(connection, url, system_id):
+    """Inspect the restricted connection before any application-table query."""
     if connection.execute(text("SELECT current_database()")).scalar_one() != DISPOSABLE_DATABASE:
         raise IntegrationSafetyError("Connected database differs from the approved disposable target")
     address = connection.execute(text("SELECT inet_server_addr()")).scalar_one()
@@ -82,7 +82,9 @@ def verify_identity(connection, url, system_id):
     role = connection.execute(text("SELECT current_user")).scalar_one()
     if str(address) != "127.0.0.1" or port != SERVER_PORT or role != url.username:
         raise IntegrationSafetyError("Connected endpoint or role differs from the approved target")
-    data_directory = connection.execute(text("SELECT current_setting('data_directory')")).scalar_one()
+    # This function must be separately approved, owned by the maintenance role,
+    # and executable only by the disposable test role. A missing function fails closed.
+    data_directory = connection.execute(text("SELECT db002_identity.data_directory()")).scalar_one()
     if str(data_directory).replace("\\", "/").casefold() != NATIVE_DATA_DIRECTORY.as_posix().casefold():
         raise IntegrationSafetyError("Connected PostgreSQL process uses a different data directory")
     actual_system_id = connection.execute(text(
@@ -90,6 +92,10 @@ def verify_identity(connection, url, system_id):
     )).scalar_one()
     if actual_system_id != system_id:
         raise IntegrationSafetyError("Connected cluster is not the independently approved instance")
+
+
+def verify_identity(connection, url, system_id):
+    verify_connected_target(connection, url, system_id)
     if connection.execute(text("SELECT current_schema()")).scalar_one() != "public":
         raise IntegrationSafetyError("The current schema is not public")
     revision = connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all()

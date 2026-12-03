@@ -28,6 +28,16 @@ from src.medical_review_db_v1 import install_medical_review_revision_guards
 
 
 ALEMBIC_INI = BACKEND_ROOT / "alembic.ini"
+DB002_DATABASE = "medinexus_lab_disposable_test"
+DB002_HOST = "127.0.0.1"
+DB002_PORT = 15432
+DB002_OWNER = "medinexus_db002_owner"
+DB002_ADMIN = "medinexus_db002_admin"
+DB002_SYSTEM_ID = "7713911594975124980"
+DB002_DATA_DIRECTORY = "d:/medinexus-testdb/db002/pgdata"
+DB002_HELPER_SOURCE = "SELECT pg_catalog.current_setting('data_directory')"
+DB002_HELPER_OBJECT = ("db002_identity", "data_directory", "routine")
+DB002_HELPER_SCHEMA = ("db002_identity",)
 OBJECTS_QUERY = text(
     """
     -- Relations cover tables, indexes, sequences, views, partitions, foreign
@@ -187,7 +197,7 @@ def assert_target_database(connection, expected_name: str) -> None:
         raise UnsafeDatabase("Database CONNECT and public schema USAGE/CREATE privileges are required.")
 
 
-def assert_database_empty(connection) -> None:
+def assert_database_empty(connection, *, verified_db002_helper: bool = False) -> None:
     """Reject user-created objects in any non-system schema or database catalog."""
     schemas = connection.execute(
         text(
@@ -196,11 +206,11 @@ def assert_database_empty(connection) -> None:
             "AND nspname NOT LIKE 'pg_toast%' AND nspname <> 'public'"
         )
     ).fetchall()
-    if schemas:
+    if (schemas != [DB002_HELPER_SCHEMA] if verified_db002_helper else bool(schemas)):
         raise UnsafeDatabase(f"Target database has non-default schemas: {schemas!r}")
 
     objects = connection.execute(OBJECTS_QUERY).fetchall()
-    if objects:
+    if (objects != [DB002_HELPER_OBJECT] if verified_db002_helper else bool(objects)):
         names = ", ".join(f"{schema}.{name} ({kind})" for schema, name, kind in objects[:8])
         raise UnsafeDatabase(f"Target database is not empty; found: {names}")
 
@@ -215,6 +225,134 @@ def assert_database_empty(connection) -> None:
         raise UnsafeDatabase("Target database already has public.alembic_version.")
 
 
+def _db002_exact_url(value: str | None, role: str):
+    if not value:
+        raise UnsafeDatabase("DB-002 requires an explicit private-passfile connection URL")
+    try:
+        url = make_url(value)
+    except Exception:
+        raise UnsafeDatabase("Invalid DB-002 connection URL") from None
+    if (url.drivername, url.host, url.port, url.database, url.username) != (
+        "postgresql+psycopg", DB002_HOST, DB002_PORT, DB002_DATABASE, role,
+    ) or url.password is not None or url.query:
+        raise UnsafeDatabase("DB-002 URL differs from the exact approved target")
+    return url
+
+
+def _db002_scalar(connection, sql: str):
+    return connection.execute(text(sql)).scalar_one()
+
+
+def _db002_identity(connection, role: str):
+    if (_db002_scalar(connection, "SELECT current_database()"),
+        _db002_scalar(connection, "SELECT current_user"),
+        str(_db002_scalar(connection, "SELECT inet_server_addr()")),
+        _db002_scalar(connection, "SELECT inet_server_port()")) != (
+        DB002_DATABASE, role, DB002_HOST, DB002_PORT,
+    ):
+        raise UnsafeDatabase("DB-002 connected endpoint, database, or role differs")
+    system_id = str(_db002_scalar(connection,
+        "SELECT system_identifier::text FROM pg_catalog.pg_control_system()"))
+    started = _db002_scalar(connection, "SELECT pg_catalog.pg_postmaster_start_time()")
+    if system_id != DB002_SYSTEM_ID or os.environ.get(
+        "HMS_DB002_APPROVED_SYSTEM_ID"
+    ) != DB002_SYSTEM_ID or started is None:
+        raise UnsafeDatabase("DB-002 cluster identity is not independently approved")
+    return system_id, started
+
+
+def _db002_acl(connection, sql: str, oid: int):
+    return set(connection.execute(text(sql), {"oid": oid}).fetchall())
+
+
+def _verify_db002_helper(connection):
+    schema = connection.execute(text(
+        "SELECT n.oid, r.rolname FROM pg_catalog.pg_namespace n "
+        "JOIN pg_catalog.pg_roles r ON r.oid=n.nspowner "
+        "WHERE n.nspname='db002_identity'"
+    )).fetchall()
+    if len(schema) != 1 or schema[0][1] != DB002_ADMIN:
+        raise UnsafeDatabase("DB-002 helper schema owner differs")
+    schema_acl = _db002_acl(connection,
+        "SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE gr.rolname END, "
+        "a.privilege_type, grantor.rolname, a.is_grantable FROM pg_catalog.pg_namespace n, "
+        "LATERAL pg_catalog.aclexplode(n.nspacl) a "
+        "LEFT JOIN pg_catalog.pg_roles gr ON gr.oid=a.grantee "
+        "JOIN pg_catalog.pg_roles grantor ON grantor.oid=a.grantor "
+        "WHERE n.oid=:oid", schema[0][0])
+    if schema_acl != {
+        (DB002_ADMIN, "USAGE", DB002_ADMIN, False),
+        (DB002_ADMIN, "CREATE", DB002_ADMIN, False),
+        ("medinexus_db002_test", "USAGE", DB002_ADMIN, False),
+    }:
+        raise UnsafeDatabase("DB-002 helper schema ACL differs")
+    functions = connection.execute(text(
+        "SELECT p.oid, p.pronargs, pg_catalog.pg_get_function_identity_arguments(p.oid), "
+        "p.prorettype::regtype::text, l.lanname, owner.rolname, p.prosecdef, "
+        "p.prosrc, p.proconfig FROM pg_catalog.pg_proc p "
+        "JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace "
+        "JOIN pg_catalog.pg_language l ON l.oid=p.prolang "
+        "JOIN pg_catalog.pg_roles owner ON owner.oid=p.proowner "
+        "WHERE n.nspname='db002_identity' AND p.proname='data_directory'"
+    )).fetchall()
+    if len(functions) != 1:
+        raise UnsafeDatabase("DB-002 protected helper missing or overloaded")
+    oid, nargs, args, result, language, owner, definer, source, config = functions[0]
+    if (nargs, args, result, language, owner, definer, source, config) != (
+        0, "", "text", "sql", DB002_ADMIN, True,
+        DB002_HELPER_SOURCE, ["search_path=pg_catalog"],
+    ):
+        raise UnsafeDatabase("DB-002 protected helper definition differs")
+    function_acl = _db002_acl(connection,
+        "SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE gr.rolname END, "
+        "a.privilege_type, grantor.rolname, a.is_grantable FROM pg_catalog.pg_proc p, "
+        "LATERAL pg_catalog.aclexplode(p.proacl) a "
+        "LEFT JOIN pg_catalog.pg_roles gr ON gr.oid=a.grantee "
+        "JOIN pg_catalog.pg_roles grantor ON grantor.oid=a.grantor "
+        "WHERE p.oid=:oid", oid)
+    if function_acl != {
+        (DB002_ADMIN, "EXECUTE", DB002_ADMIN, False),
+        ("medinexus_db002_test", "EXECUTE", DB002_ADMIN, False),
+    }:
+        raise UnsafeDatabase("DB-002 protected helper ACL differs")
+    if _db002_scalar(connection,
+        "SELECT pg_catalog.has_schema_privilege('medinexus_db002_owner', "
+        "'db002_identity', 'CREATE') OR "
+        "pg_catalog.has_schema_privilege('medinexus_db002_test', "
+        "'db002_identity', 'CREATE')"):
+        raise UnsafeDatabase("DB-002 application roles can modify protected schema")
+
+
+def _db002_evidence(connection, database_url: str):
+    if make_url(database_url).database != DB002_DATABASE and not os.environ.get(
+        "HMS_DB002_FRESH_BOOTSTRAP"
+    ):
+        return None
+    if os.environ.get("HMS_DB002_FRESH_BOOTSTRAP") != "1" or \
+       os.environ.get("PYTHON_DOTENV_DISABLED") != "1" or \
+       os.environ.get("HMS_DATABASE_URL") or os.environ.get("DATABASE_URL"):
+        raise UnsafeDatabase("DB-002 opt-in and dotenv isolation are required")
+    _db002_exact_url(database_url, DB002_OWNER)
+    admin_url = os.environ.get("HMS_DB002_MAINTENANCE_URL")
+    _db002_exact_url(admin_url, DB002_ADMIN)
+    admin_engine = create_engine(admin_url, pool_pre_ping=True)
+    try:
+        with admin_engine.connect() as admin:
+            with admin.begin():
+                admin.exec_driver_sql("SET TRANSACTION READ ONLY")
+                identity = _db002_identity(admin, DB002_ADMIN)
+                data_dir = str(_db002_scalar(admin,
+                    "SELECT pg_catalog.current_setting('data_directory')"))
+                if data_dir.replace("\\", "/").casefold() != DB002_DATA_DIRECTORY:
+                    raise UnsafeDatabase("DB-002 data directory differs")
+                _verify_db002_helper(admin)
+                if _db002_identity(connection, DB002_OWNER) != identity:
+                    raise UnsafeDatabase("DB-002 owner connection differs from maintenance preflight")
+    finally:
+        admin_engine.dispose()
+    return True
+
+
 def bootstrap(database_url: str) -> str:
     """Atomically create current models and stamp the single current Alembic head."""
     database_url = require_fresh_postgres_url(database_url)
@@ -225,7 +363,11 @@ def bootstrap(database_url: str) -> str:
         with engine.connect() as connection:
             with connection.begin():
                 assert_target_database(connection, make_url(database_url).database)
-                assert_database_empty(connection)
+                verified_db002_helper = _db002_evidence(connection, database_url)
+                if verified_db002_helper:
+                    assert_database_empty(connection, verified_db002_helper=True)
+                else:
+                    assert_database_empty(connection)
                 metadata.create_all(connection)
                 install_patient_identity_database_objects(connection)
                 install_medical_review_revision_guards(connection)
