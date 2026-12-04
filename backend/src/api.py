@@ -133,7 +133,7 @@ def _get_allowed_origins() -> List[str]:
     return list(dict.fromkeys(default_origins + extra_origins))
 
 ALLOWED_CORS_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]
-ALLOWED_CORS_HEADERS = ["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"]
+ALLOWED_CORS_HEADERS = ["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With", "Idempotency-Key"]
 
 app.add_middleware(
     CORSMiddleware,
@@ -141,6 +141,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=ALLOWED_CORS_METHODS,
     allow_headers=ALLOWED_CORS_HEADERS,
+    expose_headers=["Idempotency-Replayed", "Retry-After"],
 )
 
 from fastapi import Request
