@@ -1,5 +1,16 @@
 # Remaining tasks
 
+## CHECKPOINT-005 — Protected source backup and local commits
+
+- **Status:** Source-only backup verified at `D:/BACKUPS/MediNexus/checkpoint-005-20261204-110201/`: 40 reviewed changed files, byte sizes/SHA-256 and restricted ACLs verified, including final documentation. Four local groups committed: FE-006/FE-006A `8c48da2`, BE-007 `ff66b2a`, QA-010A.1 `712e700`, QA-010A.2 `9a88195`; this documentation update is the fifth group. No public push, Git-history backup, service or database action.
+- **Boundary:** Backup restoration remains untested and needs an authorized baseline repository; clinical uploads, credentials, runtime artifacts and Git objects are excluded. SEC-001 remains IN_PROGRESS. Sequence after this checkpoint: BE-002 → FE-002 → CHECKPOINT-006 → deferred QA-010B and INT-001 when prerequisites permit. QA-010B remains a release requirement and is NOT_STARTED/NOT_READY at low RAM and pending live gates.
+
+## QA-010A.2 — Deterministic browser response-loss preparation
+
+- **Priority / owner / status:** P0 / Codex (test-only frontend tooling) / UNIT_VERIFIED offline (2026-12-04).
+- **Scope:** Explicitly armed, local-only, one-shot CDP response-stage failure for keyed patient conversation creation or message submission. No production application source changed. See [QA-010A plan](QA010A_BROWSER_API_PLAN.md).
+- **Evidence / limits:** Eight isolated controller tests and 37 relevant frontend tests passed (45 total); targeted lint, production build and bundle exclusion check passed. No browser, API, or PostgreSQL was started or contacted. Live commit/effect verification and genuine interruption remain NOT_VERIFIED. QA-010B stays NOT_STARTED/NOT_READY at about 811 MiB free RAM and pending live startup gates.
+
 ## CHECKPOINT-004 — Privacy-safe source backup and reviewed local commits
 
 - **Status:** Source backup verified at `D:/BACKUPS/MediNexus/checkpoint-004-20261203-182728/`: 33 reviewed changed source files, size/SHA-256 matched, restricted ACL and inventory checked. Four logical local commit groups are BE-006, DB-003, QA-009 and shared records. Commit hashes appear in the final execution report.
@@ -209,12 +220,48 @@ QA-009B (2026-12-03): A deterministic exception raised immediately after the rea
 - **Verification level / handoff:** INTEGRATION_VERIFIED target; update `BACKEND_HANDOFF.md` and `TEST_RESULTS.md`.
 - **Blockers / completion evidence:** Exact disposable PostgreSQL authorization and executed QA-009/QA-009B/QA-009C/QA-009D.2 evidence are recorded in TEST_RESULTS. Tested backend scope complete; transport, deployment and frontend remain separate.
 
-## QA-010 — Verify FE-001, FE-003, FE-004, and FE-005 live browser/API clinical display
+## BE-007 — Clinical chat CORS compatibility
+
+- **Priority / owner / status:** P1 / Codex / UNIT_VERIFIED (2026-12-04); live browser/API verification remains QA-010 NOT_STARTED.
+- **Problem / change:** FE-006 found that the actual `backend/src/api.py` CORS allowlist omitted `Idempotency-Key` and exposed neither `Idempotency-Replayed` nor `Retry-After`. Added the one request header and two exposed response headers without changing origins, methods, credentials, authentication, or clinical operations.
+- **Verification:** In-process production-app CORS tests cover allowed and unapproved preflight, response exposure on synthetic success/replay/in-progress/pending paths, auth, no-store, and unchanged restrictions. Isolated BE-006/auth/config regressions pass; see TEST_RESULTS. PostgreSQL, browser, and deployment remain unverified.
+
+## FE-006A — Frontend patient chatbot recovery safety review & hardening
+
+- **Priority / owner / status:** P1 / Antigravity / UNIT_VERIFIED (2026-12-04; live browser/API E2E pending in `QA-010`). Depends on: FE-006, BE-006, BE-007.
+- **Confirmed defects & corrections:**
+  - **(A) Unresolved metadata >24h expiry:** `loadPendingOperationMetadata` in `chatOperationStorage.js` silently cleared unresolved metadata after 24 hours, implying failure and allowing unsafe replacement requests even though backend `clinical_chat_operations` does not expire rows after 24h. Preserved valid unresolved metadata >24h for `GET` recovery, kept blocking new submissions, and added `isOperationMetadataAged` advisory banner notice.
+  - **(B) Reconciliation attempt limit deadlock:** `MAX_RECONCILIATION_ATTEMPTS = 5` blocked manual `Check request status` permanently after 5 attempts. Separated bounded automatic polling (`MAX_AUTO_RECONCILIATION_ATTEMPTS = 5` in `ClinicalChatOperationContext.jsx` for `WAITING_COMPLETION` respecting `Retry-After`) from manual checks (`canCheckOperationStatus(..., { automatic: false })`), which remain available subject to `Retry-After` and a 2s rapid-request cooldown (`MANUAL_RECONCILE_COOLDOWN_MS`).
+  - **(C) HTTP 503 & contract error handling:** `IDEMPOTENCY_HISTORICAL_KEY_UNAVAILABLE`, `UNSUPPORTED_RESPONSE_SCHEMA`, `RESPONSE_UNAVAILABLE`, and retry-attempt `IDEMPOTENCY_CONFIG_UNAVAILABLE` were treated like pre-write `CONTRACT_ERROR`s that dropped optimistic messages and unblocked duplicate submissions. Added `OPERATION_STATUS.RECOVERY_UNAVAILABLE` (persisted in storage, blocks duplicates, preserves optimistic message, allows `GET` where valid such as `IDEMPOTENCY_HISTORICAL_KEY_UNAVAILABLE` / retry `IDEMPOTENCY_CONFIG_UNAVAILABLE`, and offers consultation reload for unrecoverable snapshots), and ensured `409 IDEMPOTENCY_KEY_REUSED` also blocks new submissions until reconciled/dismissed.
+  - **(D) Logout & same-account recovery:** `AuthContext.logout()` and `setAccountScope(null)` unconditionally wiped `sessionStorage`, unnecessarily losing unresolved operation identity for same-account re-login. Retained only the strict 6-field nonclinical metadata across logout while clearing all in-memory clinical state (`activeOperation`, `originalPayload`, `conversations`, `messagesByConversation`, `sessionEpoch += 1`), purging on cross-account login or non-patient login (`ClinicalChatOperationContext.jsx`).
+  - **(E) Stale async history & late POST responses:** `loadConversations()` could overwrite newly committed/recovered conversations and `loadConversationMessages()` could revert updated conversation metadata on concurrent fetches; `executeWriteOperation` did not explicitly check `appliedOperationKeys.has(operation.key)` after `await`. Added `conversationsMutationSeq` / `conversationMutationSeqById` / `deletedConversationIds` guards and post-await `appliedOperationKeys` checks.
+  - **(F) Shared HTTP client compatibility:** Confirmed `api.js` keeps auth/401/unkeyed behavior unchanged; enforced `requireIdempotencyKey: true` on all `chatOperationStore` patient writes.
+  - **(G) Pre-existing lint issues:** Verified via read-only `git show HEAD` comparison that 4 errors + 1 warning existed before FE-006 (`App.jsx`, `AuthContext.jsx`, `ChatbotDrawer.jsx`). Fixed the 2 `no-unused-vars` `motion` lint errors via `MotionDiv`/`MotionButton` aliases (`App.jsx`, `ChatbotDrawer.jsx`); `2` `react-refresh/only-export-components` errors (`App.jsx:57` `useLayout`, `AuthContext.jsx:179` `useAuth`) remain untouched to avoid unrelated cross-page hook-export refactoring.
+- **Verification / handoff:** `node --test` (`37/37` passed: 16 FE-006/FE-006A + 21 existing frontend regressions), `npm --prefix frontend run build` (`3143` modules passed), targeted ESLint (`0 errors/0 warnings` across 18 clinical-chat/FE-006A files including `ChatbotDrawer.jsx`), `git diff --check` (pass), new-file trailing-whitespace check (0 hits), `check_tracked_uploads.py` (pass). Ready for `QA-010` browser/API E2E; see `FRONTEND_HANDOFF.md`, `TEST_RESULTS.md`, and `SECURITY_AND_CLINICAL_SAFETY.md`.
+
+## QA-010A — Low-memory browser/API integration preparation
+
+- **Priority / owner / status:** P0 / coordinator + Codex / COMPLETED (preparation only, 2026-12-04).
+- **Scope / evidence:** Offline resource, port, process, disposable cluster and dependency assessment; source-backed startup/isolation commands; synthetic fixture and cleanup design; browser matrix A–P; fault-interception plan. See [QA-010A plan](QA010A_BROWSER_API_PLAN.md). No service, database connection, fixture, migration or browser test was run. Available RAM was 791 MiB; offline cluster ID matched and state was shut down.
+- **Next gate:** QA-010B requires separate live authorization, adequate RAM, reviewed exact-target fixture/cleanup implementation, and a reviewed deterministic response-stage fault method. No browser/API result is claimed.
+
+## QA-010A.1 — Guarded browser fixture and cleanup tooling
+
+- **Priority / owner / status:** P0 / Codex / UNIT_VERIFIED for offline tooling (2026-12-04). No database connection or fixture write.
+- **Implementation:** `backend/scripts/qa010b_browser_fixture.py` adds explicit per-action opt-ins, exact disposable harness target/identity/schema/role checks, unique synthetic patients A/B and doctor, canonical future slot, strict protected manifest, read-only scoped verification and FK-ordered cleanup with ownership checks. `backend/tests/test_qa010b_browser_fixture.py` covers negative safety boundaries and rollback/recovery behavior with mocks.
+- **Evidence / limits:** Focused offline selection passed 109 tests; see TEST_RESULTS and [QA-010A plan](QA010A_BROWSER_API_PLAN.md). Actual PostgreSQL behavior, browser integration, and response-stage interception remain NOT_VERIFIED. QA-010B remains NOT_STARTED/NOT_READY due to RAM and fault-tooling gate.
+
+## QA-010B — Execute isolated browser/API integration matrix
+
+- **Priority / owner / status:** P0 / coordinator + Antigravity + Codex / NOT_STARTED; NOT_READY at QA-010A handoff.
+- **Scope / acceptance:** Under separate authorization, reverify exact disposable target and zero-row schema, create only scoped synthetic fixtures, start one loopback API worker and Vite, run [matrix A–P](QA010A_BROWSER_API_PLAN.md), independently inspect committed effects, clean only fixture rows, prove zero-row closure and fast-stop only the disposable cluster. Distinguish actual browser observations from simulated response loss/provider behavior. QA-010 parent remains NOT_STARTED until live execution.
+
+## QA-010 — Verify FE-001, FE-003, FE-004, FE-005, and FE-006 live browser/API clinical display and chatbot reliability
 
 - **Priority / owner / status:** P0 / Antigravity / NOT_STARTED.
-- **Problem / source evidence:** FE-001, FE-003, FE-004, and FE-005 are `UNIT_VERIFIED` via Node unit tests and Vite build; live browser/API rendering of `PatientDashboard`, `Dashboard`, `AnalyticsPage`, `Profile`, `AIAnalysisCard`, `ReportDetailModal`, and `DoctorsPage` under empty, partial, real, invalid, and error states remains unverified.
-- **Files / dependencies:** `frontend/src/pages/patient/PatientDashboard.jsx; frontend/src/pages/Dashboard.jsx; frontend/src/pages/patient/AnalyticsPage.jsx; frontend/src/pages/Profile.jsx; frontend/src/components/AIAnalysisCard.jsx; frontend/src/components/ReportDetailModal.jsx; frontend/src/pages/patient/DoctorsPage.jsx`. Depends on: FE-001, FE-003, FE-004, FE-005.
-- **Implementation / out of scope:** Verify live browser rendering against authorized synthetic backend/API responses for empty, partial, real, invalid, and failure states; confirm zero fabricated readings, trends, AI probabilities, blood group/allergy defaults, doctor credentials/assignments, or summary counts.
+- **Problem / source evidence:** FE-001, FE-003, FE-004, FE-005, FE-006, and FE-006A are `UNIT_VERIFIED` via Node unit tests and Vite build; live browser/API rendering of `PatientDashboard`, `Dashboard`, `AnalyticsPage`, `Profile`, `AIAnalysisCard`, `ReportDetailModal`, and `DoctorsPage` under empty, partial, real, invalid, and error states, as well as live browser/API execution of `PatientChatPage` and `ChatbotDrawer` (`FE-006`/`FE-006A`), remain unverified.
+- **Files / dependencies:** `frontend/src/pages/patient/PatientDashboard.jsx; frontend/src/pages/Dashboard.jsx; frontend/src/pages/patient/AnalyticsPage.jsx; frontend/src/pages/Profile.jsx; frontend/src/components/AIAnalysisCard.jsx; frontend/src/components/ReportDetailModal.jsx; frontend/src/pages/patient/DoctorsPage.jsx; frontend/src/pages/patient/PatientChatPage.jsx; frontend/src/components/Chatbot/ChatbotDrawer.jsx; frontend/src/services/clinicalChatService.js`. Depends on: FE-001, FE-003, FE-004, FE-005, FE-006, FE-006A, and BE-007 (CORS update in `backend/src/api.py`, `UNIT_VERIFIED`).
+- **Implementation / out of scope:** Verify live browser rendering against authorized synthetic backend/API responses for empty, partial, real, invalid, and failure states; confirm zero fabricated readings, trends, AI probabilities, blood group/allergy defaults, doctor credentials/assignments, or summary counts. For FE-006/FE-006A chatbot verification, exercise both `PatientChatPage` and `ChatbotDrawer` against real keyed `POST` requests, verify browser CORS access to `Idempotency-Key`, `Idempotency-Replayed`, and `Retry-After`, verify duplicate-click and navigation-remount prevention, verify bounded automatic polling (5 attempts) plus manual status check override, verify >24h recovery metadata preservation, simulate uncertain response/timeout/503 recovery and refresh/same-account re-login reconciliation via `GET /clinical-chat/operations/{operation_type}/{key}` (with retry disabled post-refresh/logout), verify same-key retry with original payload, verify cross-account isolation, and verify actual appointment booking/rejection outcome display.
 - **Verification level / handoff:** E2E_VERIFIED target; update `FRONTEND_HANDOFF.md`, `TEST_RESULTS.md`, and `SECURITY_AND_CLINICAL_SAFETY.md`.
 
 ## BE-006 — Patient chatbot write idempotency and uncertain commit outcome contract
@@ -236,7 +283,7 @@ DB-003A (2026-12-03): Source correction UNIT_VERIFIED. The exact-target guard an
 
 ## FE-006 — Patient clinical chat retry and reconciliation UI
 
-- **Priority / owner / status:** P1 / Antigravity / NOT_STARTED. Depends on verified BE-006 backend contract and DB-003. Update `PatientChatPage`, `ChatbotDrawer` and `clinicalChatService.js` with stable operation keys, uncertain-outcome state, same-key retry, GET reconciliation and account-scoped pending metadata without clinical text in browser storage. Never retry an uncertain write with a new key automatically.
+- **Priority / owner / status:** P1 / Antigravity / UNIT_VERIFIED (2026-12-03; live browser/API E2E pending in `QA-010`). Depends on verified BE-006 backend contract and DB-003. Implemented shared operation management (`frontend/src/clinicalChat/*`, `ClinicalChatOperationContext.jsx`), extended `clinicalChatService.js`, logout cleanup in `AuthContext.jsx`, and integrated `PatientChatPage.jsx`, `ChatbotDrawer.jsx`, and `ChatOperationBanner.jsx` with canonical lowercase UUIDv4 keys, uncertain-outcome state, same-key retry with frozen original payload, bounded `GET /clinical-chat/operations/{operation_type}/{key}` reconciliation, ID-based deduplication, and `sessionStorage` metadata-only persistence (no clinical text stored). `node --test` (32/32 across FE-006 + existing frontend models), `vite build`, targeted `eslint`, `git diff --check`, and `check_tracked_uploads.py` passed. Separate backend CORS blocker identified in `backend/src/api.py` (`Idempotency-Key` missing from `ALLOWED_CORS_HEADERS`; `expose_headers` missing for `Idempotency-Replayed` and `Retry-After`).
 
 ## QA-009C — Persisted patient chat idempotency and reconciliation proof
 

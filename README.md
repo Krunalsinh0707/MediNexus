@@ -1,383 +1,261 @@
-# MediNexus — Enterprise AI Healthcare & Hospital Management Platform
+# MediNexus — Hospital Management & Clinical Intelligence Platform
 
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-ASGI-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?style=flat&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=flat&logo=react&logoColor=black)](https://react.dev/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat&logo=vite&logoColor=white)](https://vitejs.dev/)
-[![Gemini](https://img.shields.io/badge/Google_Gemini-1.5_Flash-8E75B2?style=flat&logo=google&logoColor=white)](https://ai.google.dev/)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)](https://www.docker.com/)
 
-**MediNexus** is a production-grade, full-stack **Hospital Management & Clinical Intelligence System** engineered for healthcare networks, clinicians, and patients. It combines multi-department hospital administration, role-based workflows, automated hematology intelligence (CBC AI Engine v2.0), context-aware clinical communication, RAG-grounded AI consultation (Google Gemini 1.5 Flash + ChromaDB), ReportLab PDF exports, and hardened security infrastructure powered by **PostgreSQL 18**.
+**MediNexus** is a full-stack Hospital Management and Clinical Intelligence application built with **React/Vite**, **FastAPI/SQLAlchemy/Alembic**, and **PostgreSQL**. It connects patient registration, appointment scheduling, clinical encounters, specialist department workflows, clinical communication, and patient-facing reporting.
 
----
-
-## 📑 Table of Contents
-
-- [Core Highlights](#-core-highlights)
-- [Key Features](#-key-features)
-  - [1. Role-Based Healthcare Portals](#1-role-based-healthcare-portals)
-  - [2. Intelligent CBC AI Engine v2.0](#2-intelligent-cbc-ai-engine-v20)
-  - [3. Clinical Communication & RAG Chatbot](#3-clinical-communication--rag-chatbot)
-  - [4. Appointment & Multi-Department Triage](#4-appointment--multi-department-triage)
-  - [5. Medical Reports & Document OCR](#5-medical-reports--document-ocr)
-  - [6. Enterprise Security Hardening](#6-enterprise-security-hardening)
-- [Tech Stack](#-tech-stack)
-- [Project Architecture](#-project-architecture)
-- [Knowledge Graph (Graphify)](#-knowledge-graph-graphify)
-- [Quick Start Guide](#-quick-start-guide)
-  - [Prerequisites](#prerequisites)
-  - [Environment Setup](#1-environment-setup)
-  - [Database Configuration](#2-database-configuration)
-  - [Backend Setup](#3-backend-setup)
-  - [Frontend Setup](#4-frontend-setup)
-  - [Docker Compose Deployment](#5-docker-compose-deployment)
-- [Default Seed Accounts & Testing](#-default-seed-accounts--testing)
-- [Security & Compliance](#-security--compliance)
-- [License & Disclaimer](#-license--disclaimer)
+> **Status Notice:** MediNexus is under active development and verification. It is **not** production-ready or clinically certified, and key external integrations (pharmacy dispensing, approved lab reference ranges, PACS, payment settlement, and live insurer eligibility) remain disabled or unintegrated. See [Current Implementation & Verification Status](#-current-implementation--verification-status) and [Known Limitations & Upcoming Priorities](#-known-limitations--upcoming-priorities).
 
 ---
 
-## 🌟 Core Highlights
+## Table of Contents
 
-- **Multi-Role Portals**: Dedicated, purpose-built dashboards for **Patients**, **Doctors**, and **Hospital Administrators**.
-- **CBC AI Engine v2.0**: High-precision complete blood count interpretation with age/gender-stratified reference ranges, 5-tier clinical severity grading, and a 0–100 CBC Health Score.
-- **RAG Clinical Assistant**: LLM-driven medical chatbot powered by **Google Gemini 1.5 Flash** with **ChromaDB** vector memory, hardcoded emergency triage safety overrides, and offline clinical fallbacks.
-- **Doctor-Patient Messaging Console**: Real-time clinical chat threads with priority flags (Routine, Urgent, Emergency), audit trails, and physician escalation.
-- **Full Security Hardening**: Magic-byte MIME file validation, path traversal defense, sliding-window rate limiting, OTP password resets via SMTP, and strict HTTP security headers (CSP, HSTS, X-Frame-Options).
-- **PostgreSQL 18 Architecture**: Enterprise relational schema managed by SQLAlchemy 2.x and Alembic with identity sequence synchronization.
-- **Interactive Codebase Knowledge Graph**: Integrated **Graphify** AST-level analysis mapping 950+ nodes and 3,400+ relationships with visual graph exploration (`graphify-out/graph.html`).
-
----
-
-## 🚀 Key Features
-
-### 1. Role-Based Healthcare Portals
-
-- **Patient Portal**:
-  - Book, reschedule, and track specialist appointments with real-time doctor availability.
-  - Interactive CBC report analysis: manual biometric input or PDF file intake.
-  - Patient chat console connecting to designated doctors or the AI health assistant.
-  - One-click Emergency Request triage queue.
-  - Personal health record locker with downloadable PDF diagnostic summaries.
-- **Doctor Portal**:
-  - Comprehensive clinical console for managing appointments, consultation status, and daily schedules.
-  - Patient detail inspection: medical history, past lab results, and automated CBC severity scores.
-  - Real-time clinical chat with patients, status flagging, and case notes.
-- **Hospital Admin Command Center**:
-  - Global hospital telemetry: live patient intake, active emergency alerts, appointment analytics.
-  - Doctor directory and department staffing management across 14 clinical specialties.
-  - Append-only system audit trails and security monitoring.
-
-### 2. Intelligent CBC AI Engine v2.0
-
-- **Multi-Layer Biomarker Processing**: Analyzes White Blood Cells (WBC), Red Blood Cells (RBC), Hemoglobin (HGB), Hematocrit (HCT), Platelets (PLT), MCV, MCH, and MCHC.
-- **Stratified Reference Ranges**: Automatically adjusts standard thresholds based on biological gender and age categories.
-- **5-Tier Severity Stratification**: Normal, Mild, Moderate, High, Critical / Panic alerts.
-- **CBC Health Score (0–100)**: Quantitative wellness metric based on weighted biomarker deviation penalties.
-- **Dual Explanation Output**: Generates both clear patient-facing guidance and detailed clinical physician interpretations.
-
-### 3. Clinical Communication & RAG Chatbot
-
-- **Google Gemini 1.5 Flash Grounding**: Medical Q&A grounded in authenticated patient lab reports and vector embeddings stored in **ChromaDB**.
-- **Emergency Safety Interceptor**: Deterministic regex and clinical rule-based filter detecting life-threatening symptoms (chest pain, stroke symptoms, respiratory distress, acute trauma) to instantly provide emergency dispatch guidance.
-- **Offline Clinical Fallback**: Resilient offline advisory engine delivering reliable first-aid and department guidance even when external LLM APIs are unreachable.
-- **Two-Way Clinical Messaging**: Structured clinical conversations between patients and assigned department doctors.
-
-### 4. Appointment & Multi-Department Triage
-
-- **14 Pre-Configured Clinical Departments**:
-  - Cardiology, Oncology, Orthopedics, Neurology, Pulmonology, Gastroenterology, Endocrinology, Hematology, Nephrology, Dermatology, Pediatrics, Gynecology, General Medicine, and Emergency.
-- **Intelligent Routing**: Directs patient symptoms and requests to appropriate specialists.
-- **Availability Validation**: Dynamic slot allocation preventing doctor overbooking and double-scheduling.
-
-### 5. Medical Reports & Document OCR
-
-- **Dual Ingestion**: Support for manual metric entry and scanned lab PDF processing.
-- **OCR Pipeline**: Automated text extraction via `pdfplumber` and `pytesseract` with fuzzy numerical normalization.
-- **ReportLab PDF Exporter**: Instant generation of branded, tamper-evident clinical lab reports (`diabetes_report_*.pdf`, `cbc_report_*.pdf`) complete with hospital branding, physician disclaimers, and metric summaries.
-
-### 6. Enterprise Security Hardening
-
-- **File Upload Security (`file_security.py`)**:
-  - Magic-byte validation (`application/pdf`, `image/png`, `image/jpeg`).
-  - Strict filename sanitization (`secure_filename`) preventing directory traversal (`../`).
-  - Max file size enforcement (10 MB).
-- **Adaptive Rate Limiting (`rate_limiter.py`)**:
-  - Sliding-window in-memory rate limiter on sensitive endpoints (`/auth/login`, `/auth/register`, `/password-reset/*`, `/emergency/*`).
-- **Cryptographic Authentication**:
-  - JWT Bearer tokens with configurable expiration.
-  - Passwords hashed using Bcrypt with secure salt rounds.
-  - 6-digit numeric OTP generation with 10-minute expiry for password recovery via Gmail SMTP.
-- **HTTP Security Headers**:
-  - `X-Content-Type-Options: nosniff`
-  - `X-Frame-Options: DENY`
-  - `X-XSS-Protection: 1; mode=block`
-  - `Referrer-Policy: strict-origin-when-cross-origin`
-  - `Permissions-Policy: geolocation=(), camera=(), microphone=()`
-  - HTTP Strict Transport Security (`HSTS`) enabled in production.
+- [Project Overview & Objectives](#-project-overview--objectives)
+- [Key Features & Hospital Modules](#-key-features--hospital-modules)
+- [Technology Stack & System Architecture](#-technology-stack--system-architecture)
+- [Installation & Configuration](#-installation--configuration)
+- [Current Implementation & Verification Status](#-current-implementation--verification-status)
+- [Known Limitations & Upcoming Priorities](#-known-limitations--upcoming-priorities)
+- [Security & Clinical Safety Considerations](#-security--clinical-safety-considerations)
+- [Shared Documentation](#-shared-documentation)
 
 ---
 
-## 🛠 Tech Stack
+## Project Overview & Objectives
 
-| Domain | Technologies & Libraries |
+MediNexus aims to unify core hospital operations and patient-facing workflows behind role-scoped interfaces and transactional backend guarantees:
+
+- **End-to-End Clinical Chain:** Support authorized workflows across patient identity/MRN registration, 30-minute slot appointment booking, check-in, clinical encounters, signed orders, specialist results, and authorized clinician/patient visibility.
+- **Departmental Operations:** Coordinate inpatient admissions/beds, nursing observations and tasks, inventory tracking, workforce shifts/assignments, and manual billing/insurance records within scoped department permissions.
+- **Clinical Data Integrity & Safety:** Eliminate fabricated clinical measurements, simulated trends, or default fallbacks when real data is unavailable, and enforce transactional consistency on mutating clinical workflows.
+
+---
+
+## Key Features & Hospital Modules
+
+| Module | Implemented Scope & Boundaries |
 | :--- | :--- |
-| **Backend Framework** | FastAPI (Python 3.11+), Pydantic v2, Uvicorn, ASGI |
-| **Database & ORM** | PostgreSQL 18, SQLAlchemy 2.x, Alembic, psycopg3 driver |
-| **AI & Vector Retrieval** | Google Generative AI (`gemini-1.5-flash`), ChromaDB |
-| **Document Processing** | ReportLab (PDF generation), pdfplumber, pytesseract, Pillow |
-| **Security & Auth** | python-jose (JWT), passlib, bcrypt, smtplib (OTP via Gmail) |
-| **Frontend Framework** | React 19, Vite 8, React Router DOM v7 |
-| **UI & Styling** | Vanilla CSS, TailwindCSS, Custom Glassmorphism System |
-| **Charts & Graphics** | Recharts, Chart.js, react-chartjs-2 |
-| **Icons & Animations** | Lucide React, Framer Motion v12 |
-| **Code Intelligence** | Anytechie Graphify (AST graph analysis & visual exploration) |
-| **DevOps & Containers** | Docker, Docker Compose, Nginx Reverse Proxy |
+| **Authentication & Role Portals** | Dedicated React portals and route guards for **Patients**, **Doctors / Emergency Doctors**, and **Administrators** (`frontend/src/App.jsx`), backed by JWT auth, bcrypt password hashing, and OTP password reset support. |
+| **Patient Identity & Profile** | Patient registration, Medical Record Number (MRN) assignment, personal profile views (`Profile.jsx`), and explicit unavailable/unassigned states instead of hardcoded defaults. |
+| **Appointments & Encounters** | Hospital-local 30-minute slot booking (`HMS_HOSPITAL_TIMEZONE`), database slot-conflict constraints, check-in, encounter notes, vitals, diagnoses, and allergies. *(Direct patient UI cancel/reschedule controls are pending `BE-002`/`FE-002`.)* |
+| **Clinical Orders & History** | Signed clinical orders, medication orders, reader projections, and provenance-aware medical history. |
+| **Laboratory (`LIS`)** | Specimen intake, workflow states, and result revisions. *Approved reference-range gateway is unavailable (`BE-004`).* |
+| **Radiology (`RIS`)** | Imaging study tracking and report revisions. *External PACS integration is disabled (`pacs_available: False`, `INT-003`).* |
+| **Pharmacy** | Signed prescription review only. **Medication dispensing is intentionally disabled** (`UnavailableInventoryGateway`) until an atomic inventory gateway is approved and verified (`BE-003`). |
+| **Inpatient & Nursing** | Ward/bed management, admissions, transfers, discharges, nursing observations, care plans, and task tracking. |
+| **Inventory & Workforce** | Stock items, batches, receipts, movements, counts; staff department assignments, shift schedules, and attendance tracking. |
+| **Billing & Insurance** | Invoices, manual payment recording, policies, and manual claim workflows. *Automated payment settlement and live insurer eligibility are not integrated.* |
+| **Clinical Chat & AI Support** | Two-way patient-doctor messaging, deterministic emergency triage rules, bounded LLM/vector fallback (Google Gemini + ChromaDB), CBC analysis, OCR/PDF extraction, and ReportLab PDF export. Includes keyed idempotency (`BE-006`/`FE-006`) for patient chat writes. |
+| **Admin, Analytics & Audit** | Admin dashboards, analytics summaries, department/doctor management, and PostgreSQL-backed audit/clinical event logs. |
 
 ---
 
-## 📁 Project Architecture
+## Technology Stack & System Architecture
 
+### Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Backend** | Python 3.11+, FastAPI, Pydantic, Uvicorn, SQLAlchemy 2.x, Alembic (`d3e4f5a6b7c8` source head), `psycopg` (v3) |
+| **Auth & Security** | `python-jose` (JWT), `passlib` / `bcrypt`, HMAC-SHA256 request verification, magic-byte upload checks, rate limiting |
+| **AI & Documents** | `google-generativeai` / `google-genai`, ChromaDB, ReportLab, `pdfplumber`, `pytesseract`, Pillow |
+| **Frontend** | React 19, Vite 8, React Router DOM v7, Axios, Tailwind CSS v4, Chart.js / `react-chartjs-2`, Recharts, Lucide React, Framer Motion |
+| **Database** | PostgreSQL (verified on an isolated disposable PostgreSQL 18.6 target; 104 source-defined tables) |
+| **Containers** | Docker & Docker Compose (`backend` + Nginx-served `frontend`; external PostgreSQL required) |
+
+### Architecture Overview
+
+```mermaid
+flowchart LR
+  Users[Patients / Clinicians / Staff] --> FE[React + Vite Frontend]
+  FE -->|HTTP / Axios| API[FastAPI Routers - backend/src/api.py]
+  API --> Services[Domain Services & Clinical Chat Orchestration]
+  Services --> ORM[SQLAlchemy 2.x ORM]
+  ORM --> PG[(External PostgreSQL)]
+  Services --> AI[Gemini LLM & ChromaDB - Optional / Bounded]
+  Services --> Gateways[External Gateways - Disabled / Manual]
 ```
+
+### Repository Structure
+
+```text
 MediNexus/
 ├── backend/
+│   ├── alembic/                  # Alembic migrations (source head: d3e4f5a6b7c8)
+│   ├── docs/                     # Database foundation, backup/restore, and runbooks
+│   ├── scripts/                  # Guarded bootstrap, verification, and tracked-upload guard
 │   ├── src/
-│   │   ├── api.py                      # FastAPI entry point, CORS & security middlewares
-│   │   ├── auth.py                     # JWT token handling & password hashing
-│   │   ├── cbc_analysis.py             # CBC AI Engine v2.0 & severity logic
-│   │   ├── database.py                 # PostgreSQL connection pool & session manager
-│   │   ├── models.py                   # SQLAlchemy ORM models (User, Doctor, Department, etc.)
-│   │   ├── pdf_generator.py            # ReportLab PDF clinical report engine
-│   │   ├── pdf_service.py              # OCR & PDF document text extraction
-│   │   ├── sms_service.py              # SMS notification service wrapper
-│   │   ├── config/
-│   │   │   └── version_config.py       # Centralized version metadata (v2.1.0)
-│   │   ├── security/
-│   │   │   ├── file_security.py        # Magic-byte validation & upload protection
-│   │   │   └── rate_limiter.py         # Sliding window rate limiter
-│   │   ├── services/
-│   │   │   ├── email_service.py        # SMTP email dispatch & OTP templates
-│   │   │   └── otp_service.py          # OTP generation & validation lifecycle
-│   │   └── routers/
-│   │       ├── admin_router.py         # Hospital admin telemetry & doctor management
-│   │       ├── analytics_router.py     # Patient demographic & appointment statistics
-│   │       ├── appointments_router.py  # Patient & doctor appointment workflows
-│   │       ├── auth_router.py          # User registration, login, & session check
-│   │       ├── cbc_router.py           # CBC calculation & PDF analysis endpoints
-│   │       ├── chatbot_router.py       # Context-aware RAG clinical chatbot
-│   │       ├── clinical_chat_router.py # Real-time clinical chat & physician escalation
-│   │       ├── communication_router.py # Hospital messaging & announcements
-│   │       ├── departments_router.py   # Department directories & doctor lookups
-│   │       ├── doctors_router.py       # Doctor profiles & availability schedules
-│   │       ├── emergency_router.py     # Emergency intake & high-priority dispatch
-│   │       ├── medical_reports_router.py# Patient medical history & report attachments
-│   │       ├── notifications_router.py # Notification queues & alerts
-│   │       ├── password_reset.py       # Forgot password & OTP verification
-│   │       └── reports_router.py       # Clinical report persistence & PDF streaming
-│   ├── alembic/                        # Alembic database migration revisions
-│   ├── scripts/                        # Database migration & validation utilities
-│   ├── seed_test_doctors.py            # Automated seed script for 28 clinical doctors
-│   ├── test_appointment_flow.py        # Relational appointment verification suite
-│   ├── Dockerfile                      # Backend container configuration
-│   ├── requirements.txt                # Python backend dependencies
-│   └── .env.example                    # Environment variable template
+│   │   ├── api.py                # FastAPI entrypoint, CORS, and security headers
+│   │   ├── auth.py               # JWT authentication and password hashing
+│   │   ├── database.py           # Explicit HMS_DATABASE_URL engine & session management
+│   │   ├── models.py             # Core ORM models (+ module registries)
+│   │   ├── clinical_chat/        # Orchestration, clinical actions, idempotency, vector store
+│   │   ├── routers/              # Domain API routers
+│   │   ├── security/             # File upload validation & rate limiting
+│   │   └── services/             # Email/OTP and domain service helpers
+│   ├── tests/                    # Pytest unit, mock, and opt-in disposable Postgres suites
+│   ├── Dockerfile
+│   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx                     # Router config & protected routes
-│   │   ├── components/                 # Glassmorphic UI modals, sidebars, & navbars
-│   │   ├── pages/                      # Role-specific portal views
-│   │   │   ├── patient/                # Dashboard, Appointments, CBC, Chat, History
-│   │   │   ├── doctor/                 # Clinical Dashboard, Appointments, Chat Console
-│   │   │   ├── admin/                  # Admin Login & Management
-│   │   │   └── departments/            # Department discovery
-│   │   └── services/                   # Axios API service integrations
-│   ├── Dockerfile                      # Production Nginx container
-│   ├── nginx.conf                      # Nginx reverse proxy configuration
-│   └── package.json                    # Frontend dependencies
-├── graphify-out/                       # Graphify Code Intelligence Artifacts
-│   ├── graph.html                      # Interactive 2D/3D visual code graph
-│   ├── graph.json                      # Full AST dependency graph
-│   ├── GRAPH_REPORT.md                 # Graph structure & community report
-│   └── DOMAINS.md                      # Extracted functional domains & compass
-├── docs/                               # Architecture & migration documentation
-├── docker-compose.yml                  # Full-stack container orchestration
-├── .env.example                        # Root environment template
-└── README.md
+│   │   ├── App.jsx               # Lazy routes and role-based portal guards
+│   │   ├── clinicalChat/         # Idempotency keys, operation store, deduplication, storage
+│   │   ├── components/           # Shared UI, modals, notifications, ChatbotDrawer
+│   │   ├── context/              # AuthContext, ClinicalChatOperationContext, ReportContext
+│   │   ├── hooks/                # Custom data/operation hooks
+│   │   ├── pages/                # Patient, doctor, admin, and department workspaces
+│   │   └── services/             # Axios API client and domain service wrappers
+│   ├── Dockerfile
+│   ├── nginx.conf
+│   └── package.json
+├── docs/shared/                  # Multi-agent coordination, status, contracts, and QA ledger
+├── docker-compose.yml
+├── run_backend.ps1
+└── .env.example
 ```
 
 ---
 
-## 🕸 Knowledge Graph (Graphify)
-
-This repository includes a precomputed, comprehensive **Graphify Code Knowledge Graph** (`graphify-out/`):
-
-- **Graph Complexity**: 956 nodes, 3,402 edges across 127 functional communities.
-- **Core Abstractions**: `User`, `Department`, `Doctor`, `ClinicalConversation`, `ClinicalMessage`, `Appointment`, `ClinicalAlert`, `ClinicalAIAnalysis`.
-- **Interactive Visualization**: Open [graphify-out/graph.html](graphify-out/graph.html) directly in any browser to inspect module dependencies, call graphs, and architectural cohesion.
-- **Updating the Graph**:
-  ```bash
-  # Re-extract AST code elements and rebuild the graph
-  graphify update .
-  ```
-
----
-
-## ⚙️ Quick Start Guide
+## Installation & Configuration
 
 ### Prerequisites
 
-- **Python**: 3.11 or higher
-- **Node.js**: v18 or higher (v20+ recommended)
-- **PostgreSQL**: Version 15+ (v18 recommended)
-- **Tesseract OCR** (Optional, for scanned medical PDF extraction)
+- **Python** 3.11+
+- **Node.js** 18+ (v20+ recommended)
+- **PostgreSQL** 15+ (PostgreSQL 18 recommended)
+- **Tesseract OCR** (optional, required only for scanned image/PDF OCR)
 
----
+### 1. Environment Variables
 
-### 1. Environment Setup
-
-Clone the repository and copy the environment template:
-
-```bash
-git clone https://github.com/Krunalsinh0707/MediNexus MediNexus
-cd MediNexus
-
-# Create backend .env
-cp .env.example backend/.env
-```
-
-Edit `backend/.env` with your credentials:
+Copy `.env.example` to `backend/.env` (or inject variables via your process environment) and configure non-placeholder values outside Git:
 
 ```env
-# Security & JWT
-SECRET_KEY=YOUR_SECURE_RANDOM_SECRET_KEY_MIN_32_CHARS
+# Required Backend Security & Database
+SECRET_KEY=<operator-generated-random-secret-min-32-chars>
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=1440
+HMS_DATABASE_URL=postgresql+psycopg://<user>:<url-encoded-password>@<host>:5432/<database>
+HMS_HOSPITAL_TIMEZONE=Asia/Kolkata
 
-# PostgreSQL URL is supplied separately as HMS_DATABASE_URL in the process environment.
+# Required for Keyed Patient Clinical Chat Writes (separate from SECRET_KEY)
+HMS_CHAT_HMAC_ACTIVE_VERSION=1
+HMS_CHAT_HMAC_KEYS_JSON={"1":"<base64-encoded-random-32-plus-bytes>"}
+HMS_CHAT_LLM_TIMEOUT_SECONDS=12
 
-# Google Gemini API
-GEMINI_API_KEY=your_gemini_api_key_here
+# Optional AI / Email / CORS
+GEMINI_API_KEY=<your-gemini-api-key>
 GEMINI_MODEL=gemini-1.5-flash
-
-# SMTP Email (Optional, for Password Reset OTP)
+CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 SMTP_SERVER=smtp.gmail.com
 SMTP_PORT=587
-SMTP_EMAIL=your-hospital-notifications@example.com
-SMTP_PASSWORD=your-google-app-password
+SMTP_EMAIL=<notifications-email>
+SMTP_PASSWORD=<app-password>
 ```
 
----
+For the frontend, configure `VITE_API_BASE_URL` (e.g., `http://127.0.0.1:8000`).
 
-### 2. Database Configuration
+> **Important Configuration Notes:**
+> - `backend/src/database.py` requires `HMS_DATABASE_URL` with the `postgresql+psycopg` driver; legacy `DATABASE_URL` and `DB_*` variables are not used.
+> - `HMS_SEED_DEFAULTS` defaults to `false`. Enabling default admin seeding requires an explicit `DEFAULT_ADMIN_PASSWORD` (minimum 16 characters in production).
+> - Never reuse `SECRET_KEY` for `HMS_CHAT_HMAC_KEYS_JSON`, and retain historical HMAC key versions while persisted operation rows reference them.
 
-The local `medinexus` database is provisioned separately. Set
-`HMS_DATABASE_URL` explicitly for local development; deployments must supply
-their own URL. Do not use the old `DATABASE_URL` or `DB_*` settings. See
-[`backend/docs/module_database_foundation.md`](backend/docs/module_database_foundation.md)
-for the guarded initialization steps. Never bootstrap a populated database.
-
----
-
-### 3. Backend Setup
+### 2. Backend Setup
 
 ```bash
 cd backend
-
-# Create & activate virtual environment
 python -m venv venv
 
-# Windows:
-.\venv\Scripts\activate
-# Linux/macOS:
+# Windows (PowerShell):
+.\venv\Scripts\Activate.ps1
+# Linux / macOS:
 source venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
+```
 
-# Initialize an authorized, confirmed-empty medinexus database using the
-# guarded fresh bootstrap described in backend/docs/module_database_foundation.md.
-# For an existing model-shaped a8b9c0d1e2f3 database, assess the additive
-# upgrade separately; do not run the historical chain on an unknown schema.
+**Database Initialization:** Provision a dedicated PostgreSQL database before starting the API. Importing or starting the FastAPI app verifies schema currency (`require_current_schema()`) and does not auto-create tables. Follow the guarded initialization procedure in [backend/docs/module_database_foundation.md](backend/docs/module_database_foundation.md) and [docs/shared/DEPLOYMENT_GUIDE.md](docs/shared/DEPLOYMENT_GUIDE.md); never run `bootstrap_fresh_db.py` or unreviewed migrations against an unknown or populated database.
 
-# Launch development server
+Start the development API server from `backend/` (or run `.\run_backend.ps1` from the repository root on Windows):
+
+```bash
 uvicorn src.api:app --reload --port 8000
 ```
 
-- **Backend API**: `http://localhost:8000`
-- **Interactive OpenAPI Documentation (Swagger)**: `http://localhost:8000/docs`
-- **System Health Check**: `http://localhost:8000/health`
+- API base: `http://localhost:8000`
+- Swagger UI: `http://localhost:8000/docs`
 
----
-
-### 4. Frontend Setup
+### 3. Frontend Setup
 
 ```bash
 cd frontend
-
-# Install dependencies
 npm install
-
-# Start Vite dev server
 npm run dev
 ```
 
-- **Web Application**: `http://localhost:5173`
+- Development UI: `http://localhost:5173`
+- Production bundle check: `npm run build`
+- Linter: `npm run lint`
+
+### 4. Docker Compose (Partial / Requires External DB)
+
+`docker-compose.yml` builds and starts the `backend` (`8000`) and Nginx `frontend` (`80`) containers when supplied with `SECRET_KEY`, `HMS_DATABASE_URL`, and `HMS_HOSPITAL_TIMEZONE`. It does **not** provision a PostgreSQL container or persistent volumes for uploads/vector storage.
 
 ---
 
-### 5. Docker Compose Deployment
+## Current Implementation & Verification Status
 
-To launch FastAPI and the Nginx frontend against a separately provisioned
-PostgreSQL database, set a deployment-specific `HMS_DATABASE_URL` first:
+Verification levels follow [docs/shared/TEST_RESULTS.md](docs/shared/TEST_RESULTS.md) (`IMPLEMENTED`, `UNIT_VERIFIED`, `INTEGRATION_VERIFIED`, `E2E_VERIFIED`, `NOT_VERIFIED`). **No overall completion percentage or release readiness is claimed.**
 
-```bash
-# Build and run all services in background
-docker-compose up -d --build
-```
-
-- **Web Portal (Nginx)**: `http://localhost`
-- **API Server**: `http://localhost:8000`
-Docker Compose does not create or select a database by default.
-
----
-
-## 🔑 Default Seed Accounts & Testing
-
-### 1. Hospital Administrator
-- **Email**: `admin@gmail.com`
-- **Password**: supplied by the local operator
-- **Portal**: `/admin/login`
-
-### 2. Clinical Doctors (28 Pre-Seeded Accounts)
-Use operator-provided credentials for development doctor accounts.
-
-| Department | Sample Doctor | Email |
+| Track / Task | Status | Verified Scope & Evidence Summary |
 | :--- | :--- | :--- |
-| **Cardiology** | Dr. Aarav Shah | `aarav.shah.test@healthanalyzer.com` |
-| **Oncology** | Dr. Arjun Patel | `arjun.patel.test@healthanalyzer.com` |
-| **Neurology** | Dr. Rahul Joshi | `rahul.joshi.test@healthanalyzer.com` |
-| **Pulmonology** | Dr. Vivek Shah | `vivek.shah.test@healthanalyzer.com` |
-| **Orthopedics** | Dr. Dev Mehta | `dev.mehta.test@healthanalyzer.com` |
-| **Pediatrics** | Dr. Harsh Shah | `harsh.shah.test@healthanalyzer.com` |
-| **Emergency** | Dr. Raj Shah | `raj.shah.test@healthanalyzer.com` |
-
-*(Refer to [DOCTOR.MD](DOCTOR.MD) for the complete list of all 28 doctor credentials.)*
-
-### 3. Patient Account
-- Register a new account at `/register` or `/patient/login` with any valid email and mobile number.
+| **BE-006 & QA-009** *(Patient Chat Idempotency & Atomicity)* | **INTEGRATION_VERIFIED** *(tested disposable backend scope only)* | `QA-009C` (13/13 persisted cases) and `QA-009D.2` (3/3 persisted gap cases) passed on an isolated disposable PostgreSQL 18.6 cluster with synthetic records, alongside 193 isolated mock/unit tests (20 opt-in persisted cases skipped by default). Verified real commits, operation-row/precommit rollbacks & retry, same-key concurrency serialization, bounded advisory-lock waits (`GET` 202 / `POST` 409 + `Retry-After`), slot contention, equivalent request replay, simulated post-commit acknowledgment errors, and patient-safe JSONB snapshots. |
+| **DB-003** *(BE-006 Schema Migration)* | **INTEGRATION_VERIFIED** *(disposable schema upgrade only)* | `DB-003A` corrected outer-transaction ownership in `backend/alembic/env.py` (15 guard tests + 198 isolated tests). `DB-003B` executed guarded owner-role upgrade `c0d1e2f3a4b5 -> d3e4f5a6b7c8` on the disposable PostgreSQL 18.6 target, verifying 104 empty tables, 1,081 columns, `clinical_chat_operations` constraints/indexes/grants, and preserved guards. |
+| **FE-006** *(Patient Chat Retry & Reconciliation UI)* | **UNIT_VERIFIED** *(browser E2E pending)* | Implemented shared operation store across `PatientChatPage.jsx` and `ChatbotDrawer.jsx`, canonical lowercase UUIDv4 keys, frozen in-memory payloads for safe same-key retry, bounded `GET` reconciliation, ID deduplication, strict 6-field nonclinical `sessionStorage` metadata allowlist, and logout/account-switch isolation. Passed 32/32 Node tests (11 FE-006 + 21 frontend regression tests), Vite build (3,143 modules), targeted ESLint (0 errors/0 warnings across 17 files), and hygiene checks. |
+| **FE-001, FE-003, FE-004, FE-005 & BE-005** *(Clinical Data Integrity)* | **UNIT_VERIFIED** *(browser E2E pending)* | Removed fabricated measurements, simulated trends, artificial AI probability/confidence defaults (`0.5`/`0.85`), hardcoded profile defaults, and fallback doctor credentials across dashboards, profile, clinical cards, and PDF generation (`BE-005`: 14 synthetic PDF tests passed). |
+| **Other Hospital Modules** | **IMPLEMENTED / PARTIAL** | Source exists across Auth, Registry, Appointments, Encounters, Orders, Lab, Radiology, Pharmacy (dispensing disabled), Inpatient, Nursing, Inventory, Billing, Insurance, Workforce, and Admin/Reporting; cross-module integration and E2E verification remain `NOT_VERIFIED`. |
 
 ---
 
-## 🛡️ Security & Compliance
+## Known Limitations & Upcoming Priorities
 
-- **Sanitized Uploads**: Uploaded patient files are vetted for legitimate magic bytes and size constraints; executable file extensions and path navigation characters (`..`, `/`, `\`) are strictly prohibited.
-- **Brute-Force Mitigation**: Sliding-window rate limiters shield authentication and OTP routes against credential stuffing and automated abuse.
-- **Safe Clinical Fallbacks**: The conversational agent enforces safety guardrails, immediately routing emergency queries to emergency medical services.
-- **Audit Trails**: All clinical interactions, appointment state modifications, and admin actions are recorded in PostgreSQL audit logs.
+1. **Pending Backend CORS Update (Blocks Browser Integration):**
+   - `backend/src/api.py` (`ALLOWED_CORS_HEADERS`) currently omits `Idempotency-Key` and does not configure `expose_headers` for `Idempotency-Replayed` and `Retry-After`. Cross-origin browser preflight and JS response-header reads from `http://localhost:5173` to `http://127.0.0.1:8000` are blocked until updated.
+2. **Pending Browser/API E2E Verification (`QA-010`):**
+   - Live browser integration for `FE-001`, `FE-003`, `FE-004`, `FE-005`, and `FE-006` (including CORS-enabled keyed chat writes, refresh reconciliation, and clinical display states) is `NOT_STARTED`. No DOM/browser test runner is currently installed in `frontend/package.json`.
+   - Pending `FE-006` operation metadata is scoped per browser tab (`sessionStorage`); cross-tab coordination is not supported.
+3. **Open Security Remediation (`SEC-001`):**
+   - Four legacy files under `backend/uploads/` were removed from current Git tracking (`SEC-001B`), with restricted backup ACLs and a pre-checkpoint upload guard (`backend/scripts/check_tracked_uploads.py`). Historical Git objects and provenance/licensing review remain `IN_PROGRESS` (`SEC-001C`).
+4. **Database & Deployment Gaps (`DB-001`, `OPS-001`):**
+   - Live fresh bootstrap at revision `d3e4f5a6b7c8`, backup restore drills, and reconciliation of any deployed/historical database (`DB-001`) remain `NOT_VERIFIED`.
+   - `docker-compose.yml` lacks a PostgreSQL service and persistent volumes for uploads/ChromaDB (`OPS-001`).
+   - Committed `clinical_chat_operations` rows have `RESTRICT` foreign keys and no automated retention expiry/tombstone workflow yet.
+5. **Unverified Transport Failures & Open Clinical/Feature Work:**
+   - Genuine network/transport interruptions during `POST` writes (beyond deterministic post-commit exception simulation) remain `NOT_VERIFIED`.
+   - Dynamic nested `action_result` / `workflow_state` dictionaries in chat responses are not governed by a universal nested-field allowlist.
+   - Next feature/QA priorities include direct patient appointment cancel/reschedule contracts and UI (`BE-002`/`FE-002`/`INT-001`), missing-doctor 404 vs. 409 contract alignment, RBAC negative tests (`QA-001`), end-to-end clinical order-to-result verification (`INT-002`, `QA-002`–`QA-008`), and first-release scope decisions (`ARCH-001`).
 
 ---
 
-## 📄 License & Disclaimer
+## Security & Clinical Safety Considerations
 
-**Disclaimer**: MediNexus is an informational clinical decision support and hospital management system. It does not replace professional clinical evaluation, diagnosis, or emergency dispatch protocols. Always consult licensed medical practitioners for health emergencies.
+- **Decision Support Disclaimer:** MediNexus is an informational and administrative software prototype under active verification. It must not be used for clinical diagnosis, medical emergencies, or production hospital operations.
+- **No Fabricated Clinical Values:** Missing vitals, lab metrics, AI risk probabilities, or clinician credentials are rendered explicitly as unavailable/unspecified rather than substituted with synthetic defaults.
+- **Disabled Unsafe Gateways:** Pharmacy dispensing stays strictly disabled (`UnavailableInventoryGateway`); manual billing/insurance records and unavailable PACS/reference-range gateways are treated as non-live.
+- **Client & Server Boundaries:** React route guards manage navigation only; backend JWT, role, and resource ownership dependencies are authoritative. Keyed reconciliation endpoints return `Cache-Control: no-store`.
+- **Client Storage Privacy:** Patient chat persistence stores only a strict 6-field nonclinical allowlist (`key`, `operationType`, `conversationId`, `accountScopeId`, `status`, `createdAt`) in `sessionStorage` and clears state on logout or account switch—zero message text, payloads, tokens, or HMAC secrets are persisted in browser storage.
+- **Operational & Log Hygiene:** Redact `/clinical-chat/operations/{operation_type}/{key}` paths in reverse-proxy access logs, store all secrets outside Git, use synthetic test data exclusively, and run `python backend/scripts/check_tracked_uploads.py` before repository checkpoints.
+
+---
+
+## Shared Documentation
+
+Detailed coordination records, task tracking, schemas, and verification logs live under [docs/shared/](docs/shared/README.md):
+
+- [Project Overview](docs/shared/PROJECT_OVERVIEW.md) & [Project Status](docs/shared/PROJECT_STATUS.md)
+- [System Architecture](docs/shared/SYSTEM_ARCHITECTURE.md) & [Remaining Tasks](docs/shared/REMAINING_TASKS.md)
+- [Test & Verification Register](docs/shared/TEST_RESULTS.md) & [Known Issues](docs/shared/KNOWN_ISSUES.md)
+- [Security & Clinical Safety](docs/shared/SECURITY_AND_CLINICAL_SAFETY.md) & [Deployment Guide](docs/shared/DEPLOYMENT_GUIDE.md)

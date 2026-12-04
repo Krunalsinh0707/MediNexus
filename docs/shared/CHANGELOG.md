@@ -1,5 +1,39 @@
 # Coordinated development changelog
 
+## 2026-12-04 — CHECKPOINT-005 — Protected source backup and local commits
+
+Created protected source-only backup `D:/BACKUPS/MediNexus/checkpoint-005-20261204-110201/` for 40 reviewed changed files with manifest, recovery instructions, size/SHA-256 verification and restricted ACLs. Local commits: `8c48da2` FE-006/FE-006A, `ff66b2a` BE-007, `712e700` QA-010A.1, `9a88195` QA-010A.2; this documentation update is the fifth group. Excluded Git history, clinical uploads, credentials and runtime artifacts. Prior test evidence was reviewed without rerun; no service, database, migration or push. Next sequence: BE-002 → FE-002 → CHECKPOINT-006 → deferred QA-010B/INT-001 when prerequisites permit. QA-010B remains required and NOT_READY; SEC-001 remains open.
+
+## 2026-12-04 — QA-010A.2 — One-shot browser response-loss tooling
+
+Added an explicitly armed, local-only CDP controller and offline synthetic tests for one successful patient-chat response loss. Documented page/drawer operator steps, independent effect checks and cleanup. No production source, service, browser, database, migration, commit or push changed. QA-010A.2 UNIT_VERIFIED offline; QA-010B remains NOT_STARTED/NOT_READY.
+
+## 2026-12-04 — QA-010A.1 — Guarded browser fixture tooling
+
+Added exact-target, opt-in synthetic fixture provision/read-only verify/scoped cleanup CLI and isolated safety tests. Updated QA-010A plan with commands, manifest handling and ambiguous-commit recovery. Offline UNIT_VERIFIED only; QA-010B remains NOT_READY. No application behavior, frontend source, database, service, migration, commit or push changed.
+
+## 2026-12-04 — QA-010A — Low-memory browser/API preparation
+
+Added source-backed offline assessment and [gated QA-010B plan](QA010A_BROWSER_API_PLAN.md): exact disposable target, process-only backend/frontend configuration, synthetic fixture/cleanup design, browser cases A–P, and simulated response-loss boundary. Registered QA-010A completed as preparation and QA-010B NOT_STARTED/NOT_READY. No live service, database, browser test, source change, commit or push.
+
+## 2026-12-04 — FE-006A — Frontend patient chatbot recovery safety review
+
+- **Change:** Completed targeted safety review and hardening across `frontend/src/clinicalChat/*`, `ClinicalChatOperationContext.jsx`, `AuthContext.jsx`, `ChatOperationBanner.jsx`, `PatientChatPage.jsx`, `ChatbotDrawer.jsx`, and `App.jsx`. Preserved >24h unresolved metadata with advisory notice; separated bounded 5-attempt automatic `WAITING_COMPLETION` polling from manual status checks (`Retry-After` + 2s cooldown); added `OPERATION_STATUS.RECOVERY_UNAVAILABLE` for HTTP 503 replay/snapshot errors and blocked silent duplicates on `409 IDEMPOTENCY_KEY_REUSED`; enabled same-account logout recovery of the strict 6-field nonclinical metadata while wiping in-memory clinical state and purging cross-account/non-patient metadata; added stale `loadConversations`/`loadConversationMessages`/late-POST sequence guards; enforced `requireIdempotencyKey: true` on patient store writes; fixed 2 pre-existing `motion` `no-unused-vars` lint errors (`App.jsx`, `ChatbotDrawer.jsx`).
+- **Tests:** `FE-006A-UNIT` (`37/37` Node tests passed: 16 FE-006/FE-006A + 21 regressions), `FE-006A-BUILD` (`vite build`: 3143 modules passed), `FE-006A-LINT` (`0 errors/0 warnings` on 18 clinical-chat files; 2 pre-existing `react-refresh/only-export-components` errors remain in `App.jsx`/`AuthContext.jsx`), `git diff --check` (pass), trailing-whitespace scan (`0` hits), `check_tracked_uploads.py` (pass).
+- **Limitations:** Pure JS/mocked HTTP & storage tests only; live browser/API E2E (`QA-010`) remains `NOT_STARTED`; per-tab `sessionStorage` is deleted on session/tab closure and does not coordinate across tabs.
+
+## 2026-12-04 — BE-007 — Clinical chat CORS compatibility
+
+Added `Idempotency-Key` to the explicit backend CORS request-header allowlist and exposed `Idempotency-Replayed`/`Retry-After`. Added isolated actual-app preflight, header-exposure, auth, and restriction tests. BE-007 UNIT_VERIFIED; live browser QA-010 remains open. No frontend, database, migration, or clinical transaction change.
+
+## 2026-12-03 — FE-006 — Patient chatbot idempotency and reconciliation UI
+
+- **Change:** Integrated BE-006 patient chat idempotency and reconciliation across `PatientChatPage.jsx`, `ChatbotDrawer.jsx`, and `clinicalChatService.js` using shared operation state (`ClinicalChatOperationContext.jsx`, `frontend/src/clinicalChat/*`). Added cryptographically secure canonical lowercase UUIDv4 key generation, duplicate-submission guards across page/drawer/remounts, uncertain-outcome classification (`"Your request may already have been completed. Check its status before submitting another request."`), same-key retry with frozen in-memory payload, bounded `GET /clinical-chat/operations/{operation_type}/{key}` reconciliation respecting `Retry-After`, ID-based deduplication, strict 6-field nonclinical `sessionStorage` metadata persistence, and logout/account-switch isolation (`AuthContext.jsx`).
+- **Affected files:** `frontend/src/clinicalChat/{chatIdempotencyKey,chatOperationStorage,chatDeduplication,chatOperationModel,chatOperationStore,chatIdempotency.test}.js`, `frontend/src/services/{api,clinicalChatService}.js`, `frontend/src/context/{AuthContext.jsx,ClinicalChatOperationContext.jsx,useClinicalChatOperations.js}`, `frontend/src/App.jsx`, `frontend/src/pages/patient/PatientChatPage.jsx`, `frontend/src/components/Chatbot/{ChatbotDrawer,ChatOperationBanner,ChatWindow,ChatInput,ChatMessage,SuggestedQuestions,ChatHistoryPanel}.jsx`, and `docs/shared/*`.
+- **API / database changes:** None (frontend-only). Documented cross-origin CORS blocker in `backend/src/api.py:136-144` (`Idempotency-Key` missing from `ALLOWED_CORS_HEADERS`; `expose_headers` missing for `Idempotency-Replayed` and `Retry-After`).
+- **Test results:** `FE-006-UNIT` (`node --test`: 32/32 passed including 11 new FE-006 tests and 21 existing frontend regressions), `FE-006-BUILD` (`vite build`: 3143 modules passed in 5.17s), `FE-006-LINT` (0 errors/0 warnings on 17 FE-006 files), `git diff --check` (pass), new-file trailing-whitespace check (0 hits), `check_tracked_uploads.py` (pass).
+- **Limitations:** Pure JS/mocked HTTP & storage tests only; live browser/API E2E (`QA-010`) and multi-tab coordination remain unverified.
+
 ## 2026-12-03 — CHECKPOINT-004 — Protected source backup and local commit review
 
 Created restricted source-only backup `D:/BACKUPS/MediNexus/checkpoint-004-20261203-182728/`, with 33 reviewed changed files, verified sizes and SHA-256 hashes, manifest and recovery instructions. Grouped BE-006, DB-003, QA-009 and shared records for explicit local commits; exact hashes are in the final execution report. Clinical uploads, Git objects, private credentials and runtime data are excluded. Existing test evidence was reviewed without rerunning tests or accessing PostgreSQL. FE-006 remains NOT_STARTED; SEC-001 remains IN_PROGRESS and public publication remains gated.

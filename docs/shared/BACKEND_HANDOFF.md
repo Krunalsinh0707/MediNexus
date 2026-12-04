@@ -1,5 +1,15 @@
 # Backend handoff
 
+CHECKPOINT-005 (2026-12-04): BE-007 CORS correction/tests are preserved in protected source backup `D:/BACKUPS/MediNexus/checkpoint-005-20261204-110201/` and local commit `ff66b2a` (2 files). QA-010A.1 guarded fixture tooling/tests are in local commit `712e700` (2 files). Existing 44-pass BE-007 and 109-pass fixture evidence was reviewed, not rerun. BE-002 is the next separately authorized development task; QA-010B remains NOT_STARTED/NOT_READY and SEC-001 still blocks public publication.
+
+QA-010A.1 (2026-12-04): Added `scripts/qa010b_browser_fixture.py` for a separately authorized QA-010B run. It reuses disposable harness exact-target/identity/schema/critical-guard checks, requires per-action opt-in and restricted role, writes a protected ID-only manifest before provisioning, uses synthetic runtime password prompts, locks model tables for the write gate, verifies owned row IDs/counts with a separate read-only transaction, and deletes scoped rows in FK order only after ownership validation. Negative and rollback/recovery mocks pass; no database connection or live startup occurred. The plan has exact future commands. QA-010B remains NOT_READY.
+
+QA-010A (2026-12-04): [Gated integration plan](QA010A_BROWSER_API_PLAN.md) covers exact disposable PostgreSQL identity/schema preflight, restricted-role API startup without reload, synthetic credentials/HMAC, external and upload isolation, scoped fixture/cleanup, independent committed-effect checks and fast stop. Offline cluster was shut down with matching system ID; no connection/startup/write. Current 791 MiB free RAM and absent reviewed fixture/cleanup script block QA-010B. Existing BE-006/QA-009/DB-003 evidence unchanged.
+
+## BE-007 clinical chat CORS handoff (2026-12-04)
+
+`backend/src/api.py` now adds `Idempotency-Key` to the explicit request-header allowlist and exposes `Idempotency-Replayed` and `Retry-After`. In-process tests against the actual app verify authorized `localhost:5173` preflight, rejection of an unapproved origin/header/method, synthetic committed/replayed/held/pending response exposure, no-store, and unauthenticated 401. No database or browser was used; QA-010 remains NOT_STARTED. BE-006/QA-009 disposable integration evidence is unchanged.
+
 ## CHECKPOINT-004 preservation (2026-12-03)
 
 BE-006, DB-003 and QA-009 backend changes were captured in the protected source-only checkpoint and organized for reviewed local commits. Existing disposable evidence remains valid for the tested scope: `d3e4f5a6b7c8`, 104 tables, 1,081 columns, zero rows at final check; 13 plus three persisted cases passed in prior executions; isolated selection 193 passed/20 skipped. No database action or behavioral source change in this checkpoint. See TEST_RESULTS and the final checkpoint execution report for commit hashes. FE-006 remains a separate assignment; SEC-001 publication gate remains open.
