@@ -9,7 +9,9 @@ from src.auth import get_current_user
 from src.security.rate_limiter import rate_limit
 from src.encounter_service import refuse_linked_appointment_change
 from src.config.scheduling import hospital_today
-from src.appointment_service import APPOINTMENT_TRANSITIONS, SchedulingError, book
+from src.appointment_service import APPOINTMENT_TRANSITIONS, SchedulingError, book, reschedule
+from src.clinical_chat.clinical_actions import cancel_patient_appointment
+from src.encounter_models import Encounter
 
 router = APIRouter(prefix="/appointments", tags=["Appointments"])
 
@@ -24,6 +26,78 @@ class AppointmentCreate(BaseModel):
 class AppointmentStatusUpdate(BaseModel):
     status: str # CONFIRMED, REJECTED, CANCELLED, COMPLETED
     notes: Optional[str] = None
+
+class AppointmentReschedule(BaseModel):
+    appointment_date: str
+    time_slot: str
+
+
+def _patient_appointment_actor(current_user):
+    if current_user.role not in {"patient", "user"}:
+        raise HTTPException(status_code=403, detail={"code": "PATIENT_REQUIRED", "message": "A patient account is required."})
+    return current_user.user_id
+
+
+def _appointment_state(app):
+    return {"id": app.id, "doctor_id": app.doctor_id,
+            "appointment_date": app.appointment_date.strftime("%Y-%m-%d %H:%M"),
+            "time_slot": app.time_slot, "status": app.status}
+
+
+def _appointment_error(exc):
+    return HTTPException(status_code=exc.status_code,
+                         detail={"code": exc.code, "message": exc.message})
+
+
+@router.post("/{appointment_id}/cancel")
+def cancel_appointment(appointment_id: int, db: Session = Depends(get_db),
+                       current_user=Depends(get_current_user)):
+    patient_id = _patient_appointment_actor(current_user)
+    try:
+        result = cancel_patient_appointment(db, patient_id, appointment_id)
+        if not result["success"]:
+            code = result["error"]
+            if code == "NOT_AUTHORIZED":
+                code = "NOT_FOUND"
+            status = 404 if code == "NOT_FOUND" else 409
+            raise HTTPException(status_code=status, detail={"code": code, "message":
+                                "Appointment not found." if status == 404 else result["message"]})
+        app = db.query(Appointment).filter(Appointment.id == appointment_id).first()
+        db.add(AuditLog(user_id=patient_id, action="appointment_cancelled",
+                        details={"appointment_id": appointment_id}))
+        state = _appointment_state(app)
+        db.commit()
+        return state
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/{appointment_id}/reschedule")
+def reschedule_appointment(appointment_id: int, data: AppointmentReschedule,
+                           db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    patient_id = _patient_appointment_actor(current_user)
+    try:
+        app = reschedule(db, patient_id=patient_id, appointment_id=appointment_id,
+                         target_date=data.appointment_date, slot=data.time_slot)
+        state = _appointment_state(app)
+        db.commit()
+        return state
+    except SchedulingError as exc:
+        db.rollback()
+        if exc.code == "NOT_AUTHORIZED":
+            raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message":
+                                "Appointment not found."}) from exc
+        raise _appointment_error(exc) from exc
+    except HTTPException as exc:
+        db.rollback()
+        if exc.status_code == 409:
+            raise HTTPException(status_code=409, detail={"code": "VISIT_WORKFLOW_REQUIRED",
+                                                        "message": exc.detail}) from exc
+        raise
+    except Exception:
+        db.rollback()
+        raise
 
 @router.post("")
 def book_appointment(
@@ -54,8 +128,11 @@ def get_patient_appointments(db: Session = Depends(get_db), current_user=Depends
         doc = db.query(Doctor).filter(Doctor.id == app.doctor_id).first()
         doc_user = db.query(User).filter(User.id == doc.user_id).first() if doc else None
         dept = db.query(Department).filter(Department.id == app.department_id).first()
+        linked_visit = db.query(Encounter.id).filter(Encounter.appointment_id == app.id).first() is not None
+        eligible = app.status in {"REQUESTED", "CONFIRMED"} and not linked_visit
         result.append({
             "id": app.id,
+            "doctor_id": app.doctor_id,
             "doctor_name": doc_user.full_name if doc_user else "Doctor",
             "specialization": doc.specialization if doc else "",
             "department_name": dept.name if dept else "General",
@@ -63,7 +140,11 @@ def get_patient_appointments(db: Session = Depends(get_db), current_user=Depends
             "time_slot": app.time_slot,
             "reason": app.reason,
             "status": app.status,
-            "notes": app.notes
+            "notes": app.notes,
+            "can_cancel": eligible,
+            "can_reschedule": eligible,
+            "eligibility_reason": ("VISIT_WORKFLOW_REQUIRED" if linked_visit else
+                                   "INVALID_STATE" if not eligible else None)
         })
     return result
 
