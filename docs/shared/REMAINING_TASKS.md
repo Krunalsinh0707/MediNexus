@@ -1,5 +1,18 @@
 # Remaining tasks
 
+## CHECKPOINT-006 — Protected appointment source backup and local commits
+
+- **Status:** COMPLETED (2026-12-04). Protected source-only backup at `D:/BACKUPS/MediNexus/checkpoint-006-20261204-160127/` covers the 25 authorized changed/new files. Size, SHA-256, file count, restricted ACL, exclusion and recovery-instruction checks passed. Backend commit `61fb0d3cce6d9e62b27f75953ef37ab5ceca16b0` has 2 files; frontend commit `bc29c1dec7498b93940847e4d23713bda6d514ec` has 12 files; the shared-document commit is this record. No push or live service/database execution.
+- **Status reconciliation:** BE-002, BE-002A, FE-002 and FE-002A remain `UNIT_VERIFIED` only. The `doctor_id` list contract blocker is resolved in source and isolated tests. `INT-001A` and `INT-001B` remain `NOT_STARTED`; `QA-010B` remains `NOT_STARTED` / `NOT_READY`; `SEC-001` remains open. Source-only backup restoration has not been tested.
+
+## INT-001A — Initial direct appointment API and persisted verification
+
+- **Priority / owner / status:** P1 / coordinator and backend / NOT_STARTED. Requires separately authorized isolated PostgreSQL and synthetic fixtures. Verify direct mutation ownership, transactions, rollback, concurrency, authoritative list fields and operation ambiguity. No database action occurred in CHECKPOINT-006.
+
+## INT-001B — Appointment browser workflow verification
+
+- **Priority / owner / status:** P1 / coordinator and frontend / NOT_STARTED. Requires authorized browser/API execution after the initial persisted scope. Verify controls, fail-closed eligibility, exact doctor availability, uncertain-response restrictions and account/session continuity. No browser run occurred in CHECKPOINT-006.
+
 ## CHECKPOINT-005 — Protected source backup and local commits
 
 - **Status:** Source-only backup verified at `D:/BACKUPS/MediNexus/checkpoint-005-20261204-110201/`: 40 reviewed changed files, byte sizes/SHA-256 and restricted ACLs verified, including final documentation. Four local groups committed: FE-006/FE-006A `8c48da2`, BE-007 `ff66b2a`, QA-010A.1 `712e700`, QA-010A.2 `9a88195`; this documentation update is the fifth group. No public push, Git-history backup, service or database action.
@@ -91,33 +104,64 @@ Priorities: P0 clinical safety/release blocker; P1 essential correctness; P2 dep
 
 ## BE-002 — Complete patient appointment API contract
 
-- **Priority / owner / status:** P1 / Codex / NOT_STARTED.
+- **Priority / owner / status:** P1 / Codex / UNIT_VERIFIED (2026-12-04 isolated scope; persisted INT-001 pending).
 - **Problem / source evidence:** Direct patient reschedule path is absent; cancel and chat paths need unified contract. Evidence: `backend/src/routers/appointments_router.py; backend/src/appointment_service.py`.
 - **Files / dependencies:** `backend/src/routers/appointments_router.py; backend/src/appointment_service.py; backend/src/schemas or route model`. Depends on: BE-001; DB-001 review.
 - **Implementation / out of scope:** Document and implement ownership, lock, slot, status, linked-encounter, 409 behavior. Exclude: No DB migration without separate approval.
 - **Acceptance / required tests:** Published request/response/error contract; no partial mutation on conflict. Tests: Mock auth/state tests; approved isolated concurrency/rollback test.
 - **Verification level / handoff:** UNIT_VERIFIED then INTEGRATION_VERIFIED; update BACKEND_HANDOFF to FE-002.
-- **Blockers / completion evidence:** Schema/installed-index preflight. Close only with API contract and tests.
+- **Blockers / completion evidence:** Direct routes, list eligibility fields and contract documented; 90 offline tests passed with 16 warnings. Installed-index, persisted concurrency/rollback, direct-response acknowledgment and browser/API integration remain INT-001; no live proof claimed.
 
 ## FE-002 — Add direct patient cancellation/rescheduling controls
 
-- **Priority / owner / status:** P1 / Antigravity / NOT_STARTED.
-- **Problem / source evidence:** Patient appointments screen books and lists but lacks controls. Evidence: `frontend/src/pages/patient/Appointments.jsx:326; services/hospitalService.js`.
-- **Files / dependencies:** `frontend/src/pages/patient/Appointments.jsx; frontend/src/services/hospitalService.js`. Depends on: BE-002 contract.
-- **Implementation / out of scope:** Use verified endpoint and availability; show conflict/reload. Exclude: Do not change backend or invent route.
-- **Acceptance / required tests:** Active appointment can cancel/reschedule, linked visit explains denial. Tests: Frontend state and error tests; browser E2E later.
-- **Verification level / handoff:** UNIT_VERIFIED then E2E_VERIFIED; update FRONTEND_HANDOFF; INTEGRATION_TRACKER.
-- **Blockers / completion evidence:** BE-002 response/error contract. Close only with UI tests and E2E evidence.
+- **Priority / owner / status:** P1 / Antigravity / UNIT_VERIFIED (2026-12-04 isolated frontend scope; BE-002A corrected list `doctor_id`; hardened in `FE-002A`; browser/persisted E2E pending in `INT-001`).
+- **Problem / source evidence:** Patient appointments screen books and lists but lacks controls. Evidence: `frontend/src/pages/patient/Appointments.jsx; frontend/src/services/hospitalService.js`.
+- **Files / dependencies:** `frontend/src/pages/patient/Appointments.jsx; frontend/src/services/hospitalService.js; frontend/src/pages/patient/appointmentManagementModel.js; frontend/src/pages/patient/appointmentManagementStore.js; frontend/src/pages/patient/appointmentManagement.test.js; frontend/src/components/appointments/{AppointmentDateSlotFields,CancelAppointmentModal,RescheduleAppointmentModal,AppointmentCard}.jsx; frontend/src/context/{AppointmentManagementContext.jsx,useAppointmentManagement.js}; frontend/src/App.jsx`. Depends on: BE-002 contract and BE-002A `doctor_id` correction (both established offline).
+- **Implementation / out of scope:** Added `cancelPatientAppointment` and `reschedulePatientAppointment` in `hospitalService.js`, fail-closed eligibility (`can_cancel`, `can_reschedule`, `eligibility_reason`, `doctor_id`), accessible modals, shared canonical availability selector, BE-002 error/conflict handling, account-scoped in-memory store/provider (`AppointmentManagementProvider`), uncertain-outcome tracking without acknowledgement unlock, and duplicate-click/out-of-order/account-isolation guards. No backend files changed.
+- **Acceptance / required tests:** `9/9` FE-002 tests (`54/54` suite) and `13/13` FE-002A tests (`58/58` combined suite), `vite build` (`3151` modules), targeted ESLint (`0 errors / 0 warnings` across 11 FE-002A files; `App.jsx` shows only pre-existing line-58 `useLayout` error), `git diff --check`, trailing-whitespace scan, and `check_tracked_uploads.py` passed offline. DOM interactions and live browser/persisted verification remain in `INT-001`.
+- **Verification level / handoff:** UNIT_VERIFIED offline; see [FRONTEND_HANDOFF](FRONTEND_HANDOFF.md) (`FE-H005A`, `FE-H005`).
+- **Blockers / completion evidence:** BE-002A resolved `GET /appointments/my` `doctor_id` offline, and FE-002A removed acknowledgement unlock and added SPA navigation continuity. Live browser/persisted `INT-001` proof and proposed backend `BE-008` idempotency/reconciliation remain open.
+
+## FE-002A — Appointment contract alignment and recovery safety
+
+- **Priority / owner / status:** P1 / Antigravity / UNIT_VERIFIED (2026-12-04 isolated frontend scope; browser/persisted E2E pending in `INT-001`).
+- **Files / dependencies:** `frontend/src/App.jsx; frontend/src/context/AppointmentManagementContext.jsx; frontend/src/context/useAppointmentManagement.js; frontend/src/pages/patient/Appointments.jsx; frontend/src/pages/patient/appointmentManagementModel.js; frontend/src/pages/patient/appointmentManagementStore.js; frontend/src/components/appointments/AppointmentCard.jsx; frontend/src/pages/patient/appointmentManagement.test.js`. Depends on: `BE-002` and `BE-002A`.
+- **Implementation / rationale:**
+  - Verified `GET /appointments/my` `doctor_id` alignment without name matching, keeping missing/invalid `doctor_id` fail-closed and `can_cancel` independent.
+  - Removed `acknowledgeDifferingOutcome` and `Acknowledge & unlock actions` UI (`AppointmentCard.jsx`, `Appointments.jsx`, `appointmentManagementStore.js`), plus removed non-functional orphan alert dismissal.
+  - Retained unresolved conflicting-write blocks for `UNRESOLVED`, `CHECKING`, `OBSERVED_DIFFERING`, `MISSING`, `REFRESH_FAILED`, and mutable `RESCHEDULE OBSERVED_MATCHING` (allowing banner dismissal only on terminal `CANCEL OBSERVED_MATCHING` where backend flags are both `false`), since direct endpoints lack idempotency keys/operation IDs to prove causal completion or rule out delayed gateway requests.
+  - Moved the appointment store into account-scoped in-memory `AppointmentManagementProvider` (`App.jsx`), preserving in-flight and unresolved state across SPA navigation away from `/appointments` and clearing on logout, non-patient role switch, or account switch (cleared on page reload or browser tab closure; no browser storage used; clinical chat untouched).
+- **Acceptance / required tests:** `13/13` appointment tests and `58/58` combined frontend regression suite (`node --test --test-timeout=15000 --test-concurrency=1`), `npm.cmd --prefix frontend run build` (`3151` modules, `8.91s`), targeted ESLint (`0 errors/0 warnings` across 11 files). Live `INT-001` remains required.
+
+## BE-008 — Direct patient appointment idempotency and operation reconciliation
+
+- **Priority / owner / status:** P1 / Unassigned (awaiting coordinator allocation) / ACCEPTED FOLLOW-UP — NOT_STARTED. Design and implementation follow initial `INT-001` verification; no implementation is authorized in CHECKPOINT-006. Durable direct mutation recovery remains a release-readiness dependency.
+- **Problem / dependencies:** Direct patient `POST /appointments/{id}/cancel` and `POST /appointments/{id}/reschedule` (`BE-002`) currently have no `Idempotency-Key` support or persistent operation-reconciliation endpoint, so FE-002A must retain in-memory conflicting-mutation locks even on `RESCHEDULE OBSERVED_MATCHING` and cannot survive browser reloads or tab closures after uncertain failures. Depends on `BE-002`, `BE-002A`, and existing `BE-006`/`DB-003` operation patterns.
+- **Proposed scope:** Persist keyed direct appointment mutation operations (`Idempotency-Key`) with deterministic replay/in-progress semantics and an authoritative reconciliation endpoint/fields so frontend can distinguish delayed in-flight work from committed outcomes across page reloads and multi-tab sessions.
+
+## BE-002A — Correct patient appointment-list doctor identifier
+
+- **Priority / owner / status:** P1 / Codex / UNIT_VERIFIED (2026-12-04 isolated backend scope).
+- **Problem / source evidence:** FE-002 found `GET /appointments/my` omitted the authoritative `doctor_id` required by the availability route; the UI correctly failed closed.
+- **Implementation / scope:** Added only `doctor_id: app.doctor_id` to patient-owned appointment list rows. No response model change, migration, mutation rule, or frontend source edit.
+- **Acceptance / required tests:** Actual HTTP serialization, ownership filter, foreign-row exclusion, old fields/eligibility, availability path compatibility, and null/invalid/missing doctor handling; see TEST_RESULTS for the final targeted regression.
+- **Verification / handoff:** UNIT_VERIFIED offline; FE-002 contract blocker resolved. Persisted database and browser behavior remain INT-001; QA-010B stays NOT_STARTED/NOT_READY.
 
 ## INT-001 — Verify appointment workflow
 
-- **Priority / owner / status:** P1 / ChatGPT coordinator + both agents / NOT_STARTED.
-- **Problem / source evidence:** Source/mocks cannot prove live slot claim, rollback or user flow. Evidence: `backend/src/appointment_service.py; frontend/src/pages/patient/Appointments.jsx`.
-- **Files / dependencies:** `backend/tests/test_appointment_scheduling.py; backend/tests/test_appointment_encounter_postgres.py; frontend appointment page`. Depends on: BE-002; FE-002; authorized isolated DB.
+- **Priority / owner / status:** P1 / ChatGPT coordinator + both agents / NOT_STARTED (`GET /appointments/my` `doctor_id` contract corrected offline by BE-002A and aligned in FE-002A; persisted/browser authorization and resources still pending).
+- **Problem / source evidence:** Source/mocks cannot prove live slot claim, rollback or user flow. Evidence: `backend/src/appointment_service.py; frontend/src/pages/patient/Appointments.jsx; frontend/src/context/AppointmentManagementContext.jsx`.
+- **Files / dependencies:** `backend/tests/test_appointment_scheduling.py; backend/tests/test_appointment_encounter_postgres.py; frontend/src/pages/patient/Appointments.jsx; frontend/src/pages/patient/appointmentManagementStore.js; frontend/src/context/AppointmentManagementContext.jsx`. Depends on: BE-002, BE-002A (`doctor_id` on `GET /appointments/my`), FE-002/FE-002A, and authorized isolated DB.
 - **Implementation / out of scope:** Run synthetic booking/cancel/reschedule, competing slot, linked visit, audit. Exclude: No real patients or main DB writes without approval.
+- **Required FE-002 / FE-002A live browser/API cases:**
+  - Verify `GET /appointments/my` includes `doctor_id`, `can_cancel`, `can_reschedule`, and `eligibility_reason`, uses exact `doctor_id` for `GET /appointments/doctor/{doctor_id}/availability`, and fails closed when `doctor_id` or eligibility booleans are missing/invalid without name matching.
+  - Verify `Cancel` opens accessible confirmation modal with doctor/date/time/status, prevents duplicate submission while pending, returns `CANCELLED`, refreshes list, and disables obsolete controls; verify repeated cancel triggers `409 INVALID_STATE` refresh.
+  - Verify `Reschedule` keeps physician fixed (no reassignment), loads `GET /appointments/doctor/{doctor_id}/availability`, clears stale slot on date change, ignores out-of-order availability responses, preserves original appointment on `409 SLOT_UNAVAILABLE`/`DOCTOR_UNAVAILABLE`/`UNCHANGED_SLOT` while refreshing availability, and commits `REQUESTED` status preserving appointment ID.
+  - Verify `409 VISIT_WORKFLOW_REQUIRED`, `404 NOT_FOUND`, `403 PATIENT_REQUIRED`, `401`, `400`, `422`, and `503 SCHEDULING_NOT_READY` handling.
+  - Simulate timeout / ambiguous 500 on direct cancel and reschedule: verify no automatic retry, no acknowledgement unlock button exists, unresolved restrictions persist across `OBSERVED_DIFFERING`, `MISSING`, `REFRESH_FAILED`, and mutable `RESCHEDULE OBSERVED_MATCHING` while `Check appointment status` (`GET /appointments/my`) shows current state accurately without claiming causal proof, navigating away from `/appointments` and returning preserves in-flight/unresolved state, zero clinical data enters browser storage, and logout/role-switch/account-switch clears in-memory state and suppresses late responses.
 - **Acceptance / required tests:** Concurrency and rollback proven with approved fixtures. Tests: API + browser + PostgreSQL integration.
 - **Verification level / handoff:** E2E_VERIFIED target; update INTEGRATION_TRACKER.
-- **Blockers / completion evidence:** Test DB/fixtures approval. Close only with Run IDs, row/sequence checks.
+- **Blockers / completion evidence:** Test DB/fixtures authorization and live browser/API verification remain. The `doctor_id` contract blocker was resolved offline by BE-002A and aligned in FE-002A. Close only with Run IDs, row/sequence checks.
 
 ## INT-002 — Verify patient-to-result clinical chain
 
