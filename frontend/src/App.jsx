@@ -2,6 +2,7 @@ import React, { useState, createContext, useContext, lazy, Suspense } from 'reac
 import { motion } from 'framer-motion';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AppointmentManagementProvider } from './context/AppointmentManagementContext';
 import { ClinicalChatOperationProvider } from './context/ClinicalChatOperationContext';
 import { NotificationProvider } from "./context/NotificationContext";
 import NotificationContainer from "./components/Notifications/NotificationContainer";
@@ -204,6 +205,7 @@ function App() {
     <NotificationProvider>
       <NotificationContainer />
       <AuthProvider>
+        <AppointmentManagementProvider>
         <ClinicalChatOperationProvider>
           <ReportProvider>
           <Suspense fallback={
@@ -278,6 +280,7 @@ function App() {
           </Suspense>
           </ReportProvider>
         </ClinicalChatOperationProvider>
+        </AppointmentManagementProvider>
       </AuthProvider>
     </NotificationProvider>
   );
