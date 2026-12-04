@@ -2,6 +2,7 @@ import React, { useState, createContext, useContext, lazy, Suspense } from 'reac
 import { motion } from 'framer-motion';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ClinicalChatOperationProvider } from './context/ClinicalChatOperationContext';
 import { NotificationProvider } from "./context/NotificationContext";
 import NotificationContainer from "./components/Notifications/NotificationContainer";
 import Sidebar from './components/Sidebar';
@@ -9,6 +10,8 @@ import ChatbotDrawer from './components/Chatbot/ChatbotDrawer';
 import { ReportProvider } from './context/ReportContext';
 import AnimatedLoader from './components/AnimatedLoader';
 import './App.css';
+
+const MotionDiv = motion.div;
 
 // Lazy-loaded Page Routes for Performance Optimization
 const Landing = lazy(() => import('./pages/Landing'));
@@ -178,14 +181,14 @@ const DashboardLayout = ({ children }) => {
         {/* Main Content Area with its own independent scroll */}
         <div className="flex-1 flex flex-col h-screen overflow-hidden relative min-w-0 bg-[#F6F9FB]">
           <main className="flex-1 overflow-y-auto overflow-x-hidden w-full bg-[#F6F9FB]">
-            <motion.div
+            <MotionDiv
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.3 }}
               className="w-full min-h-full flex flex-col bg-[#F6F9FB]"
             >
               {children}
-            </motion.div>
+            </MotionDiv>
           </main>
         </div>
 
@@ -201,7 +204,8 @@ function App() {
     <NotificationProvider>
       <NotificationContainer />
       <AuthProvider>
-        <ReportProvider>
+        <ClinicalChatOperationProvider>
+          <ReportProvider>
           <Suspense fallback={
             <div className="min-h-screen flex items-center justify-center bg-[#F7FAFC]">
               <AnimatedLoader size="lg" message="Loading MediNexus Platform..." />
@@ -272,7 +276,8 @@ function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
-        </ReportProvider>
+          </ReportProvider>
+        </ClinicalChatOperationProvider>
       </AuthProvider>
     </NotificationProvider>
   );

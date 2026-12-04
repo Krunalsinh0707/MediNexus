@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   MessageSquare, Send, Plus, Stethoscope, Sparkles, AlertCircle,
-  Clock, ShieldAlert, CheckCircle2, ChevronRight, User, RefreshCw, Info, ArrowLeft
+  Clock, CheckCircle2, RefreshCw, ArrowLeft
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import clinicalChatService from '../../services/clinicalChatService';
+import { useClinicalChatOperations } from '../../context/useClinicalChatOperations';
+import {
+  isOperationBlockingNewSubmission,
+  OPERATION_STATUS,
+} from '../../clinicalChat/chatOperationModel';
+import ChatOperationBanner from '../../components/Chatbot/ChatOperationBanner';
 
 const SUGGESTED_QUERIES = [
   "Can you explain the key findings in my latest CBC blood report?",
@@ -15,116 +18,92 @@ const SUGGESTED_QUERIES = [
 ];
 
 export default function PatientChatPage() {
-  const { user } = useAuth();
+  const {
+    accountScopeId,
+    activeOperation,
+    conversations,
+    messagesByConversation,
+    selectedConversationId,
+    loadingConversations,
+    loadingMessages,
+    selectConversation,
+    loadConversations,
+    loadConversationMessages,
+    reloadConsultations,
+    startNewConversation,
+    sendPatientMessage,
+    retryOriginalRequest,
+    checkOperationStatus,
+    dismissOperationNotice,
+  } = useClinicalChatOperations();
 
-  const [conversations, setConversations] = useState([]);
-  const [selectedConvId, setSelectedConvId] = useState(null);
-  const [selectedConv, setSelectedConv] = useState(null);
-  const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
-  const [loadingList, setLoadingList] = useState(true);
-  const [loadingDetail, setLoadingDetail] = useState(false);
-  const [sendingMessage, setSendingMessage] = useState(false);
   const [sidebarOpenMobile, setSidebarOpenMobile] = useState(false);
 
   const messagesEndRef = useRef(null);
 
-  // Fetch patient conversations
-  const fetchConversations = async () => {
-    setLoadingList(true);
-    try {
-      const data = await clinicalChatService.getMyConversations();
-      setConversations(data || []);
-      if (!selectedConvId && data && data.length > 0) {
-        setSelectedConvId(data[0].id);
-      }
-    } catch (err) {
-      console.error("Failed to load patient consultations", err);
-    } finally {
-      setLoadingList(false);
-    }
-  };
+  const selectedConv = conversations.find((c) => c.id === selectedConversationId) || null;
+  const messages = selectedConversationId
+    ? messagesByConversation[selectedConversationId] || []
+    : [];
+
+  const isOperationBlocked = isOperationBlockingNewSubmission(activeOperation);
+  const isSending = activeOperation?.status === OPERATION_STATUS.SENDING;
 
   useEffect(() => {
-    fetchConversations();
-  }, []);
-
-  // Fetch selected conversation messages
-  const fetchMessages = async (id) => {
-    setLoadingDetail(true);
-    try {
-      const data = await clinicalChatService.getConversation(id);
-      setSelectedConv(data);
-      setMessages(data.messages || []);
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
-    } catch (err) {
-      console.error("Failed to load consultation messages", err);
-    } finally {
-      setLoadingDetail(false);
-    }
-  };
+    if (!accountScopeId) return;
+    loadConversations()
+      .then((list) => {
+        if (!selectedConversationId && !activeOperation && list && list.length > 0) {
+          selectConversation(list[0].id);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load patient consultations', err);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountScopeId]);
 
   useEffect(() => {
-    if (selectedConvId) {
-      fetchMessages(selectedConvId);
-    }
-  }, [selectedConvId]);
+    if (!accountScopeId || !selectedConversationId) return;
+    loadConversationMessages(selectedConversationId).catch((err) => {
+      console.error('Failed to load consultation messages', err);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountScopeId, selectedConversationId]);
 
-  // Periodic silent refresh for doctor replies
   useEffect(() => {
-    if (!selectedConvId) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, selectedConversationId]);
+
+  // Periodic silent refresh for doctor replies without overwriting optimistic pending messages
+  useEffect(() => {
+    if (!accountScopeId || !selectedConversationId) return undefined;
     const interval = setInterval(() => {
-      clinicalChatService.getConversation(selectedConvId).then(data => {
-        setSelectedConv(data);
-        setMessages(data.messages || []);
-      }).catch(e => console.error("Silent refresh error", e));
+      loadConversationMessages(selectedConversationId, { silent: true }).catch((e) =>
+        console.error('Silent refresh error', e)
+      );
     }, 8000);
     return () => clearInterval(interval);
-  }, [selectedConvId]);
+  }, [accountScopeId, selectedConversationId, loadConversationMessages]);
 
-  // Create new consultation
   const handleStartNewConsultation = async () => {
-    try {
-      const newConv = await clinicalChatService.createConversation({
-        title: "New Health Consultation"
-      });
-      await fetchConversations();
-      setSelectedConvId(newConv.id);
+    if (isOperationBlocked) return;
+    const result = await startNewConversation({
+      title: 'New Health Consultation',
+    });
+    if (result?.data?.id) {
       setSidebarOpenMobile(false);
-    } catch (err) {
-      console.error("Error creating consultation", err);
     }
   };
 
-  // Send message
   const handleSendMessage = async (e) => {
     if (e) e.preventDefault();
     const text = inputText.trim();
-    if (!text || sendingMessage) return;
+    if (!text || isOperationBlocked) return;
 
-    setSendingMessage(true);
     setInputText('');
-
-    try {
-      let convId = selectedConvId;
-      if (!convId) {
-        const newConv = await clinicalChatService.createConversation({
-          title: text.substring(0, 35) + "...",
-          initial_message: text
-        });
-        await fetchConversations();
-        setSelectedConvId(newConv.id);
-        return;
-      }
-
-      await clinicalChatService.sendMessage(convId, text);
-      await fetchMessages(convId);
-      await fetchConversations();
-    } catch (err) {
-      console.error("Failed to deliver message", err);
-    } finally {
-      setSendingMessage(false);
-    }
+    await sendPatientMessage(selectedConversationId, text);
   };
 
   const getStatusBadge = (status, escalationStatus) => {
@@ -161,7 +140,7 @@ export default function PatientChatPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-1rem)] bg-[#F8FAFC] text-slate-800 p-3 md:p-6 overflow-hidden">
-      {/* Top Life-Safety Emergency Banner */}
+      {/* Top Life-Safety Emergency Banner (always enabled) */}
       <div className="bg-rose-50 border border-rose-200/90 rounded-2xl p-3 md:px-5 md:py-3.5 mb-4 shadow-xs">
         <div className="flex items-start md:items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
@@ -190,8 +169,10 @@ export default function PatientChatPage() {
               <p className="text-[11px] text-slate-500">History of your health discussions</p>
             </div>
             <button
+              type="button"
               onClick={handleStartNewConsultation}
-              className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm shadow-cyan-500/20 transition-all"
+              disabled={isOperationBlocked}
+              className="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm shadow-cyan-500/20 transition-all"
             >
               <Plus size={14} />
               New Chat
@@ -200,7 +181,7 @@ export default function PatientChatPage() {
 
           {/* Conversations List */}
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-            {loadingList ? (
+            {loadingConversations ? (
               <div className="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
                 <RefreshCw size={18} className="animate-spin text-cyan-600" />
                 Loading consultation history...
@@ -208,16 +189,16 @@ export default function PatientChatPage() {
             ) : conversations.length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
                 <MessageSquare size={26} className="text-slate-300" />
-                No consultations yet. Click "New Chat" to begin!
+                No consultations yet. Click &quot;New Chat&quot; to begin!
               </div>
             ) : (
               conversations.map((c) => {
-                const isSelected = c.id === selectedConvId;
+                const isSelected = c.id === selectedConversationId;
                 return (
                   <div
                     key={c.id}
                     onClick={() => {
-                      setSelectedConvId(c.id);
+                      selectConversation(c.id);
                       setSidebarOpenMobile(false);
                     }}
                     className={`p-3.5 cursor-pointer transition-all border-l-4 ${
@@ -250,7 +231,9 @@ export default function PatientChatPage() {
           <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
             <div className="flex items-center gap-3">
               <button
+                type="button"
                 onClick={() => setSidebarOpenMobile(true)}
+                aria-label="Open consultation history"
                 className="md:hidden p-1.5 text-slate-600 hover:bg-slate-200 rounded-lg"
               >
                 <ArrowLeft size={18} />
@@ -261,10 +244,10 @@ export default function PatientChatPage() {
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  {selectedConv ? selectedConv.title : "HealthBot Clinical Assistant"}
+                  {selectedConv ? selectedConv.title : 'HealthBot Clinical Assistant'}
                 </h3>
                 <div className="flex items-center gap-2 text-xs text-slate-500">
-                  <span>AI Triage & Clinician Consultation</span>
+                  <span>AI Triage &amp; Clinician Consultation</span>
                   {selectedConv && (
                     <>
                       <span>•</span>
@@ -276,17 +259,19 @@ export default function PatientChatPage() {
             </div>
 
             <button
-              onClick={() => selectedConvId && fetchMessages(selectedConvId)}
+              type="button"
+              onClick={() => selectedConversationId && loadConversationMessages(selectedConversationId)}
               className="p-2 text-slate-500 hover:text-cyan-600 hover:bg-white rounded-lg transition-colors"
               title="Refresh Messages"
+              aria-label="Refresh Messages"
             >
-              <RefreshCw size={15} className={loadingDetail ? 'animate-spin text-cyan-600' : ''} />
+              <RefreshCw size={15} className={loadingMessages ? 'animate-spin text-cyan-600' : ''} />
             </button>
           </div>
 
           {/* Messages Stream */}
           <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4 bg-slate-50/30">
-            {loadingDetail ? (
+            {loadingMessages && messages.length === 0 ? (
               <div className="p-12 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
                 <RefreshCw size={20} className="animate-spin text-cyan-600" />
                 Loading conversation messages...
@@ -307,9 +292,11 @@ export default function PatientChatPage() {
                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Suggested Questions:</span>
                   {SUGGESTED_QUERIES.map((q, idx) => (
                     <button
+                      type="button"
                       key={idx}
+                      disabled={isOperationBlocked}
                       onClick={() => setInputText(q)}
-                      className="w-full text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-cyan-400 hover:bg-cyan-50/40 text-xs text-slate-700 transition-all block"
+                      className="w-full text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-cyan-400 hover:bg-cyan-50/40 disabled:opacity-50 disabled:cursor-not-allowed text-xs text-slate-700 transition-all block"
                     >
                       {q}
                     </button>
@@ -317,14 +304,15 @@ export default function PatientChatPage() {
                 </div>
               </div>
             ) : (
-              messages.map((m) => {
+              messages.map((m, idx) => {
                 const isPatient = m.sender_type === 'patient';
                 const isDoctor = m.sender_type === 'doctor';
                 const isAssistant = m.sender_type === 'assistant';
+                const messageKey = m.id ?? m.clientOperationKey ?? `msg-${idx}`;
 
                 return (
                   <div
-                    key={m.id}
+                    key={messageKey}
                     className={`flex flex-col ${isPatient ? 'items-end' : 'items-start'}`}
                   >
                     <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 mb-1 px-1">
@@ -341,17 +329,25 @@ export default function PatientChatPage() {
                         </span>
                       )}
                       {isPatient && (
-                        <span className="text-slate-500">You</span>
+                        <span className="text-slate-500">
+                          {m.isPending ? 'You (Pending)' : 'You'}
+                        </span>
                       )}
                       <span className="text-[10px] text-slate-400">
-                        {new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {m.created_at
+                          ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                          : m.isPending
+                          ? 'Pending...'
+                          : ''}
                       </span>
                     </div>
 
                     <div
                       className={`max-w-[85%] rounded-2xl p-3.5 text-xs shadow-xs leading-relaxed whitespace-pre-wrap ${
                         isPatient
-                          ? 'bg-cyan-600 text-white font-medium rounded-tr-xs shadow-cyan-600/10'
+                          ? m.isPending
+                            ? 'bg-cyan-600/80 text-white font-medium rounded-tr-xs border border-dashed border-cyan-300'
+                            : 'bg-cyan-600 text-white font-medium rounded-tr-xs shadow-cyan-600/10'
                           : isDoctor
                           ? 'bg-blue-50 border border-blue-200 text-blue-950 font-medium rounded-tl-xs'
                           : 'bg-white border border-slate-200 text-slate-800 rounded-tl-xs'
@@ -366,6 +362,19 @@ export default function PatientChatPage() {
             <div ref={messagesEndRef} />
           </div>
 
+          {/* Shared Idempotency & Reconciliation Status Banner */}
+          <ChatOperationBanner
+            operation={activeOperation}
+            accountScopeId={accountScopeId}
+            currentConversationId={selectedConversationId}
+            onCheckStatus={() => checkOperationStatus()}
+            onRetryOriginal={() =>
+              retryOriginalRequest({ conversationId: selectedConversationId })
+            }
+            onReloadConsultations={reloadConsultations}
+            onDismiss={dismissOperationNotice}
+          />
+
           {/* Composer */}
           <div className="p-3.5 border-t border-slate-200 bg-white">
             <form onSubmit={handleSendMessage} className="flex gap-2 items-center">
@@ -373,16 +382,26 @@ export default function PatientChatPage() {
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Ask about lab results, symptoms, or consultation advice..."
-                className="flex-1 px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:bg-white focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500"
+                disabled={selectedConv?.status === 'RESOLVED'}
+                aria-label="Clinical chat message"
+                placeholder={
+                  selectedConv?.status === 'RESOLVED'
+                    ? 'This consultation has concluded. Start a new chat to ask another question.'
+                    : 'Ask about lab results, symptoms, or consultation advice...'
+                }
+                className="flex-1 px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:bg-white focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 disabled:opacity-60"
               />
               <button
                 type="submit"
-                disabled={sendingMessage || !inputText.trim()}
+                disabled={
+                  isOperationBlocked ||
+                  !inputText.trim() ||
+                  selectedConv?.status === 'RESOLVED'
+                }
                 className="px-4 py-2.5 rounded-xl bg-cyan-600 text-white font-semibold text-xs hover:bg-cyan-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-cyan-500/20 flex items-center gap-1.5 transition-all"
               >
                 <Send size={14} />
-                {sendingMessage ? 'Processing...' : 'Send'}
+                {isSending ? 'Sending...' : 'Send'}
               </button>
             </form>
           </div>

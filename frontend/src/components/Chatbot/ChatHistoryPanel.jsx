@@ -1,7 +1,7 @@
 import React from 'react';
 import { Plus, MessageSquare, Archive, X } from 'lucide-react';
 
-const ChatHistoryPanel = ({ conversations, activeId, onSelectConv, onNewConv, onDeleteConv, onClose, error }) => {
+const ChatHistoryPanel = ({ conversations, activeId, onSelectConv, onNewConv, onDeleteConv, onClose, error, disabled = false }) => {
   return (
     <div className="absolute inset-0 bg-slate-900/95 backdrop-blur-md z-20 text-white p-4 flex flex-col">
       <div className="flex items-center justify-between pb-4 border-b border-slate-800">
@@ -15,8 +15,10 @@ const ChatHistoryPanel = ({ conversations, activeId, onSelectConv, onNewConv, on
 
       <div className="mt-4">
         <button
+          type="button"
+          disabled={disabled}
           onClick={() => { onNewConv(); onClose(); }}
-          className="w-full bg-[#0F9D8A] hover:bg-teal-600 text-white py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-teal-500/20"
+          className="w-full bg-[#0F9D8A] hover:bg-teal-600 disabled:opacity-50 disabled:cursor-not-allowed text-white py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-teal-500/20"
         >
           <Plus size={16} /> New Chat Session
         </button>

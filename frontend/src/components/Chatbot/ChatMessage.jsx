@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { User, Bot, Copy, Check } from 'lucide-react';
 
-const ChatMessage = ({ msg, onSelectOption }) => {
+const ChatMessage = ({ msg, disabled = false, onSelectOption }) => {
   const [copied, setCopied] = useState(false);
   const isUser = msg.sender === 'user';
 
@@ -37,9 +37,11 @@ const ChatMessage = ({ msg, onSelectOption }) => {
           <div className="mt-2.5 pt-2 border-t border-slate-100 flex flex-col gap-1.5">
             {options.map((opt, i) => (
               <button
+                type="button"
                 key={i}
+                disabled={disabled}
                 onClick={() => onSelectOption(`${i + 1}`)}
-                className="text-left px-2.5 py-1.5 rounded-lg bg-teal-50/80 hover:bg-teal-100 border border-teal-200 text-teal-900 text-[11px] font-semibold transition-all hover:scale-[1.01]"
+                className="text-left px-2.5 py-1.5 rounded-lg bg-teal-50/80 hover:bg-teal-100 disabled:opacity-50 disabled:cursor-not-allowed border border-teal-200 text-teal-900 text-[11px] font-semibold transition-all hover:scale-[1.01]"
               >
                 {opt}
               </button>
@@ -48,7 +50,9 @@ const ChatMessage = ({ msg, onSelectOption }) => {
         )}
 
         <div className="flex items-center justify-between mt-2 pt-1 border-t border-black/5 text-[9px] font-bold">
-          <span className={isUser ? 'text-slate-400' : 'text-slate-400'}>{msg.time || 'Just now'}</span>
+          <span className={isUser ? 'text-slate-400' : 'text-slate-400'}>
+            {msg.isPending ? 'Pending confirmation' : msg.time || 'Just now'}
+          </span>
           {!isUser && (
             <button
               onClick={handleCopy}
