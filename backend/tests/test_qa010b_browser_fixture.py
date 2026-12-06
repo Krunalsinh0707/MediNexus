@@ -185,15 +185,15 @@ def owned_rows(manifest):
                   (ids["patient_b"], labels["emails"][1], "patient"),
                   (ids["doctor_user"], labels["emails"][2], "doctor")],
         "departments": [(ids["department"], labels["department_name"], labels["department_code"])],
-        "doctors": [(ids["doctor"], ids["doctor_user"], ids["department"])],
+        "doctors": [(ids["doctor"], ids["doctor_user"], ids["department"], "Active", {"days": "all"})],
         "clinical_conversations": [(91, ids["patient_a"])],
         "clinical_messages": [(92, 91, ids["patient_a"], "patient"), (93, 91, None, "assistant")],
         "clinical_chat_operations": [(94, ids["patient_a"], 91, "patient_message")],
         "clinical_events": [(95, 91, ids["patient_a"])],
         "appointments": [(96, ids["patient_a"], ids["doctor"], ids["department"],
                           datetime(2027, 1, 4, 9), "09:00 AM", "REQUESTED")],
-        "notifications": [(97, ids["doctor_user"])],
-        "audit_logs": [(98, ids["patient_a"])],
+        "notifications": [(97, ids["doctor_user"], "APPOINTMENT", "Appointment Cancelled")],
+        "audit_logs": [(98, ids["patient_a"], "appointment_cancelled", {"appointment_id": 96})],
     }
 
 
@@ -219,10 +219,10 @@ def test_ownership_and_foreign_key_safe_cleanup_order():
     ("users", (999, "other@example.test", "patient")),
     ("clinical_conversations", (777, 999)),
     ("clinical_chat_operations", (777, 999, 91)),
-    ("appointments", (777, 999, 1, None)),
+    ("appointments", (777, 999, 1, None, datetime(2027, 1, 4, 9), "09:00 AM", "REQUESTED")),
     ("clinical_messages", (777, 888, None)),
-    ("notifications", (777, 999)),
-    ("audit_logs", (777, None)),
+    ("notifications", (777, 999, "APPOINTMENT", "Appointment Cancelled")),
+    ("audit_logs", (777, None, "appointment_cancelled", {})),
     ("medical_reports", (777,)),
 ])
 def test_cleanup_rejects_unrelated_rows(table, extra):
@@ -364,3 +364,154 @@ def test_unexpected_preexisting_rows_reject_provision_before_write(monkeypatch, 
                         environ=environment(tmp_path), engine_factory=lambda *_a, **_k: engine)
     assert engine.disposed
     assert not engine.connection.transaction.committed
+
+
+def appointment_rows(manifest):
+    ids = manifest["ids"]
+    labels = fixture._fixture_labels(manifest)
+    rows = owned_rows(manifest)
+    rows["users"].append((ids["doctor_2_user"], labels["emails"][3], "doctor"))
+    rows["doctors"].append((ids["doctor_2"], ids["doctor_2_user"], ids["department"],
+                            "Inactive", {"days": "all"}))
+    rows["appointments"] = []
+    for name, (day, slot) in fixture.appointment_slots(manifest).items():
+        if name == "available":
+            continue
+        clock = datetime.strptime(slot, "%I:%M %p").time()
+        rows["appointments"].append((
+            ids[name], ids["patient_b"] if name == "foreign_app" else ids["patient_a"],
+            ids["doctor_2"] if name == "restricted_app" else ids["doctor"],
+            ids["department"], datetime.combine(day, clock), slot,
+            "CONFIRMED" if name == "confirmed_app" else "CANCELLED" if name == "cancelled_app" else "REQUESTED",
+        ))
+    marker = manifest["run_id"].replace("-", "")
+    rows["encounters"] = [(ids["encounter"], ids["patient_a"], ids["linked_app"],
+                           ids["doctor"], ids["department"], ids["doctor_user"],
+                           f"qa010b-{marker}", marker * 2, "CHECKED_IN")]
+    rows["audit_logs"] = [(98, ids["patient_a"], "appointment_cancelled",
+                           {"appointment_id": ids["cancel_app"], "private": "do not print"})]
+    return rows
+
+
+def test_appointment_profile_manifest_and_canonical_distinct_slots():
+    manifest = fixture.new_manifest(profile=fixture.APPOINTMENT_PROFILE)
+    assert manifest["version"] == 2 and manifest["profile"] == "appointments"
+    assert len(set(manifest["ids"].values())) == len(manifest["ids"])
+    slots = fixture.appointment_slots(manifest)
+    assert len(set(slots.values())) == len(slots)
+    assert all(day.weekday() < 5 for day, _ in slots.values())
+    assert all(day > date.today() for day, _ in slots.values())
+    assert fixture.new_manifest()["version"] == 1
+    assert "profile" not in fixture.new_manifest()
+    for bad in ({**manifest, "version": 1}, {**manifest, "profile": "clinical_chat"},
+                {**manifest, "ids": {**manifest["ids"], "doctor_2": 1}},
+                {**manifest, "slot": "9am"}):
+        with pytest.raises(fixture.IntegrationSafetyError):
+            fixture.validate_manifest(bad)
+
+
+def test_appointment_profile_provisions_exact_relationships(monkeypatch):
+    from src import auth
+    monkeypatch.setattr(auth, "get_password_hash", lambda value: "hash-" + value)
+    class Capture:
+        def __init__(self):
+            self.rows = []
+        def execute(self, statement):
+            self.rows.append((statement.table.name, statement.compile().params))
+    capture = Capture()
+    manifest = fixture.new_manifest(profile=fixture.APPOINTMENT_PROFILE)
+    ids = manifest["ids"]
+    fixture.provision_rows(capture, manifest, ("synthetic-a", "synthetic-b", "synthetic-d", "synthetic-e"))
+    assert [table for table, _ in capture.rows].count("appointments") == 7
+    assert [table for table, _ in capture.rows].count("encounters") == 1
+    users = [row for table, row in capture.rows if table == "users"]
+    doctors = [row for table, row in capture.rows if table == "doctors"]
+    apps = {row["id"]: row for table, row in capture.rows if table == "appointments"}
+    encounter = next(row for table, row in capture.rows if table == "encounters")
+    assert len(users) == 4 and all(row["password_hash"].startswith("hash-") for row in users)
+    assert doctors[1]["status"] == "Inactive" and doctors[1]["user_id"] == ids["doctor_2_user"]
+    assert apps[ids["foreign_app"]]["patient_id"] == ids["patient_b"]
+    assert apps[ids["restricted_app"]]["doctor_id"] == ids["doctor_2"]
+    assert apps[ids["confirmed_app"]]["status"] == "CONFIRMED"
+    assert encounter["appointment_id"] == ids["linked_app"]
+    assert encounter["patient_id"] == apps[ids["linked_app"]]["patient_id"]
+
+
+def test_appointment_snapshot_redacts_side_effects_and_cleans_encounter_first():
+    manifest = fixture.new_manifest(profile=fixture.APPOINTMENT_PROFILE)
+    connection = RowsConnection(appointment_rows(manifest))
+    snapshot = fixture.owned_snapshot(connection, manifest)
+    assert snapshot["records"]["encounters"][0]["appointment_id"] == manifest["ids"]["linked_app"]
+    assert snapshot["records"]["notifications"][0]["event"] == "Appointment Cancelled"
+    assert snapshot["records"]["audit_logs"][0]["appointment_id"] == manifest["ids"]["cancel_app"]
+    assert "private" not in str(snapshot)
+    fixture.cleanup_rows(connection, snapshot)
+    order = [table for table, _ in connection.deletes]
+    assert order.index("encounters") < order.index("appointments") < order.index("doctors")
+
+
+def test_foreign_fixture_patient_cannot_be_reassigned_to_patient_a():
+    manifest = fixture.new_manifest(profile=fixture.APPOINTMENT_PROFILE)
+    rows = appointment_rows(manifest)
+    foreign_id = manifest["ids"]["foreign_app"]
+    rows["appointments"] = [
+        (row[0], manifest["ids"]["patient_a"], *row[2:]) if row[0] == foreign_id else row
+        for row in rows["appointments"]
+    ]
+    with pytest.raises(fixture.IntegrationSafetyError, match="Seed appointment relationships"):
+        fixture.owned_snapshot(RowsConnection(rows), manifest)
+
+
+@pytest.mark.parametrize("index,value", [(0, 1), (1, 1), (2, 1), (3, 1),
+                                           (4, 1), (5, 1), (6, "other"), (7, "other")])
+def test_unowned_encounter_rejected_before_delete(index, value):
+    manifest = fixture.new_manifest(profile=fixture.APPOINTMENT_PROFILE)
+    rows = appointment_rows(manifest)
+    encounter = list(rows["encounters"][0])
+    encounter[index] = value
+    rows["encounters"][0] = tuple(encounter)
+    connection = RowsConnection(rows)
+    with pytest.raises(fixture.IntegrationSafetyError, match="Encounter ownership"):
+        fixture.owned_snapshot(connection, manifest)
+    assert not connection.deletes
+
+
+def test_unauthorized_verification_field_rejected_before_connection(tmp_path):
+    with pytest.raises(fixture.IntegrationSafetyError, match="verification field"):
+        fixture.execute("verify", tmp_path, fixture.new_manifest()["run_id"],
+                        verify_fields=["notification_body"], environ=environment(tmp_path),
+                        engine_factory=lambda *_a, **_k: pytest.fail("connected"))
+
+
+def test_profile_mismatch_rejected_before_connection(tmp_path):
+    manifest = fixture.new_manifest(profile=fixture.APPOINTMENT_PROFILE)
+    fixture.save_manifest(fixture.manifest_path(tmp_path, manifest["run_id"]), manifest, create=True)
+    with pytest.raises(fixture.IntegrationSafetyError, match="profile and manifest"):
+        fixture.execute("verify", tmp_path, manifest["run_id"],
+                        environ=environment(tmp_path),
+                        engine_factory=lambda *_a, **_k: pytest.fail("connected"))
+
+
+def test_unowned_encounter_rolls_back_cleanup_before_deletes(monkeypatch, tmp_path):
+    _mock_execution_guards(monkeypatch)
+    manifest = fixture.new_manifest(profile=fixture.APPOINTMENT_PROFILE)
+    manifest["state"] = "committed"
+    path = fixture.manifest_path(tmp_path, manifest["run_id"])
+    fixture.save_manifest(path, manifest, create=True)
+    rows = appointment_rows(manifest)
+    bad = list(rows["encounters"][0])
+    bad[2] = 999
+    rows["encounters"][0] = tuple(bad)
+    connection = RowsConnection(rows)
+    engine = FakeEngine()
+    actual_owned_snapshot = fixture.owned_snapshot
+    monkeypatch.setattr(fixture, "_all_counts", lambda _conn:
+                        {table: len(rows.get(table, [])) for table in fixture.TABLES})
+    monkeypatch.setattr(fixture, "owned_snapshot", lambda _conn, _manifest, **_kw:
+                        actual_owned_snapshot(connection, _manifest, **_kw))
+    with pytest.raises(fixture.IntegrationSafetyError, match="Encounter ownership"):
+        fixture.execute("cleanup", tmp_path, manifest["run_id"], profile=fixture.APPOINTMENT_PROFILE,
+                        environ=environment(tmp_path), engine_factory=lambda *_a, **_k: engine)
+    assert engine.connection.transaction.rolled_back
+    assert not connection.deletes
+    assert fixture.load_manifest(path, tmp_path)["state"] == "committed"
