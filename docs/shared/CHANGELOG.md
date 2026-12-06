@@ -1,5 +1,29 @@
 # Coordinated development changelog
 
+## 2026-12-06 — CHECKPOINT-007 — Protected INT-001A local checkpoint
+
+Reviewed the exact 11-file persisted appointment scope and prior isolated/live evidence. Created restricted source-only backup `D:/BACKUPS/MediNexus/checkpoint-007-20261206-215216/` with manifest, hashes, sizes and recovery note; made scoped local test/document commits. No application/database/browser test rerun or push. INT-001A remains integration verified only for tested disposable PostgreSQL; the original wrapper's blank pytest exit and offline-only correction remain documented. INT-001B.1 is next preparation; INT-001B.2, BE-008, QA-010B, DB-001 historical/deployed proof and SEC-001 remain outstanding.
+
+## 2026-12-06 — INT-001A.3 — Persisted evidence and wrapper reconciliation
+
+Reviewed protected logs confirming 17 persisted appointment cases passed. Reconciled operator-reported independent zero-row/schema/privilege checks and clean shutdown. Reproduced blank `Start-Process` exit property with harmless children; corrected protected manual sheet to capture a direct .NET Process exit code without changing test behavior or rerunning PostgreSQL. INT-001A integration verified only for the disposable scope; browser and BE-008 remain open.
+
+## 2026-12-04 — INT-001A.2C — Credential configuration diagnosis
+
+Recorded successful operator startup/admin schema preflight and test-role `no password supplied` stop. Corrected the protected outside-repository manual sheet to select passfiles by role and require an explicit 17-pass pytest summary. No database connection or test was run in this diagnosis; live appointment verification remains blocked.
+
+## 2026-12-04 — INT-001A.2R — Read-only preflight recovery
+
+Confirmed sandbox-account directory denial, operator-context offline cluster identity/shutdown, and protected test-passfile metadata. RAM remained below the 1 GiB runbook gate. No database connection, startup, tests or source changes; live verification remains pending.
+
+## 2026-12-04 — INT-001A.2 — Live preflight stopped
+
+Measured 904 MiB available RAM against the 1 GiB runbook gate and stopped before database startup. This shell could not read the dedicated cluster directory and had no protected passfile path. No PostgreSQL connection, persisted test, cleanup, shutdown or application source change occurred. INT-001A remains NOT_VERIFIED; INT-001B/BE-008/QA-010B and SEC-001 retain their prior open statuses.
+
+## 2026-12-04 — INT-001A.1 — Persisted appointment test preparation
+
+Added opt-in, exact-target appointment integration tests and a future guarded execution runbook. Covered cancellation, rescheduling, conflict/rollback, linked encounters, commit failures, ambiguous acknowledgement and transaction races. Offline collection/regressions passed; persisted cases skipped. No database, service, frontend or production route change. INT-001A.1 UNIT_VERIFIED offline; INT-001A.2/INT-001B, BE-008, QA-010B and SEC-001 remain open as recorded in REMAINING_TASKS.
+
 ## 2026-12-04 — CHECKPOINT-006 — Protected appointment source backup and local commits
 
 Verified 25-file authorized inventory and empty index at `main` baseline `0a033ca2f62248a3fc9b46ce1cbaa1555168e81d`. Created restricted source-only backup `D:/BACKUPS/MediNexus/checkpoint-006-20261204-160127/` and verified file counts, sizes, SHA-256, exclusions and recovery instructions. Committed backend `61fb0d3` (2 files) and frontend `bc29c1d` (12 files); this documentation commit records status and reviewed evidence. No app tests were rerun, no live service/database/browser was used, and no push occurred. INT-001A/B remain NOT_STARTED; QA-010B remains NOT_STARTED/NOT_READY; BE-008 is accepted as a P1 follow-up after initial INT-001 verification, NOT_STARTED; SEC-001 remains open.

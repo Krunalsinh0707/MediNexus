@@ -1,5 +1,29 @@
 # Remaining tasks
 
+## CHECKPOINT-007 — Protected INT-001A source backup and local commits
+
+- **Scope / status:** COMPLETED locally (2026-12-06). Eleven authorized files: one persisted test module, one runbook and nine shared documentation files. Restricted source-only backup `D:/BACKUPS/MediNexus/checkpoint-007-20261206-215216/` has a manifest, SHA-256/size inventory and recovery note; no Git history or protected evidence logs. Two scoped local commits are recorded in the final checkpoint report. Prior 94 isolated, 41 harness and 17 persisted passes were reviewed, not rerun. No push, browser work or database run. INT-001A is INTEGRATION_VERIFIED only for tested disposable PostgreSQL; the original pytest wrapper exit code was blank.
+
+## INT-001B.1 — Appointment browser/API preparation
+
+- **Priority / owner / status:** P1 / coordinator and frontend / NOT_STARTED. Plan isolated browser/API execution, exact synthetic fixture ownership and cleanup, resource gates, response-loss simulation, and account/session observations. Separate authorization; no browser work in CHECKPOINT-007.
+
+## INT-001B.2 — Live appointment browser workflow verification
+
+- **Priority / owner / status:** P1 / coordinator and frontend / NOT_STARTED. Requires reviewed INT-001B.1 preparation and separately authorized browser/API/disposable-database run. Verify frontend controls and recovery against committed state. INT-001 overall remains open; BE-008 remains NOT_STARTED.
+
+## INT-001A.1 — Persisted appointment test preparation
+
+- **Status:** UNIT_VERIFIED offline (2026-12-04). Dedicated 17-case opt-in module covers cancellation ownership/effects, rescheduling/list/availability, occupied-slot rollback, four linked encounter states, four injected transaction failures, ambiguous post-commit acknowledgement, and four transaction races. All persisted behavior remains NOT_VERIFIED; no database was contacted. See TEST_RESULTS and [INT-001A.2 runbook](INT001A2_PERSISTED_RUNBOOK.md).
+- **Boundary:** Reuses the exact-target DB-002/DB-003/QA-009 harness, requires empty baseline, and deletes only fixture-owned records. No production source changed. `BE-008` stays NOT_STARTED; `INT-001B` stays NOT_STARTED; `QA-010B` stays NOT_STARTED/NOT_READY; `SEC-001` remains open.
+
+## INT-001A.2 — Execute guarded persisted appointment tests
+
+- **INT-001A.3 reconciliation (2026-12-06):** INTEGRATION_VERIFIED for the tested disposable PostgreSQL appointment scope. Protected pytest stdout independently confirmed **17 passed, zero failed/skipped, 49.08s**; stderr empty. Operator-reported admin/test pre- and post-verifiers passed with 104 tables, 1081 columns, revision `d3e4f5a6b7c8`, zero rows and intact guards; test-role privilege gate and zero active/idle transaction session check passed. Operator confirmed clean shutdown and no 15432 listener. Original PowerShell wrapper printed a blank pytest exit code; no exit code of 0 is claimed. The launch/capture defect was reproduced and corrected offline. INT-001A is INTEGRATION_VERIFIED only for this disposable scope; INT-001B and BE-008 remain NOT_STARTED.
+- **INT-001A.2C:** Operator-reported manual startup and admin installed verifier succeeded after RAM recovery, but test-role authentication returned `fe_sendauth: no password supplied` using the combined passfile. Zero persisted tests ran; guarded shutdown independently checked. Dedicated protected test-role passfile exists; manual sheet now switches passfiles per role. The combined file's exact contents were not inspected. Still BLOCKED/NOT_VERIFIED until fresh test-role verifier and all 17 persisted cases plus independent cleanup pass.
+- **INT-001A.2R recovery:** Read-only operator-context `pg_ctl`/`pg_controldata` confirmed the historical system ID and `shut down` state. Test-role passfile metadata exists under `D:/MediNexus-TestDB/db002-private/` with operator-only ACL. The ordinary Codex sandbox account cannot read the cluster, and final available RAM was 711 MiB (313 MiB short). No live retry authorized or performed; installed schema/rows remain unverified.
+- **Status:** BLOCKED_AT_PREFLIGHT / NOT_VERIFIED (2026-12-04). Authorized attempt stopped before startup: 904 MiB available RAM was below the 1 GiB runbook minimum. This shell also lacked access to the disposable data directory and had no protected `PGPASSFILE` path set. No cluster start, connection, writes, tests or shutdown occurred. A future attempt needs adequate RAM, approved data-directory access and protected credentials, then fresh identity/schema/privilege/zero-row checks. Follow the [runbook](INT001A2_PERSISTED_RUNBOOK.md).
+
 ## CHECKPOINT-006 — Protected appointment source backup and local commits
 
 - **Status:** COMPLETED (2026-12-04). Protected source-only backup at `D:/BACKUPS/MediNexus/checkpoint-006-20261204-160127/` covers the 25 authorized changed/new files. Size, SHA-256, file count, restricted ACL, exclusion and recovery-instruction checks passed. Backend commit `61fb0d3cce6d9e62b27f75953ef37ab5ceca16b0` has 2 files; frontend commit `bc29c1dec7498b93940847e4d23713bda6d514ec` has 12 files; the shared-document commit is this record. No push or live service/database execution.
@@ -7,7 +31,7 @@
 
 ## INT-001A — Initial direct appointment API and persisted verification
 
-- **Priority / owner / status:** P1 / coordinator and backend / NOT_STARTED. Requires separately authorized isolated PostgreSQL and synthetic fixtures. Verify direct mutation ownership, transactions, rollback, concurrency, authoritative list fields and operation ambiguity. No database action occurred in CHECKPOINT-006.
+- **Priority / owner / status:** P1 / coordinator and backend / INTEGRATION_VERIFIED for the INT-001A.2 disposable PostgreSQL scope (2026-12-06). Direct mutation ownership, transactions, rollback, concurrency, authoritative list fields and controlled operation ambiguity passed the 17-case persisted module. Browser behavior and genuine transport interruption remain separate; see INT-001A.3 evidence.
 
 ## INT-001B — Appointment browser workflow verification
 
