@@ -1,16 +1,49 @@
 # Remaining tasks
 
+Finalized protected source-only backup: D:/BACKUPS/MediNexus/checkpoint-008-final-20261206-233443/ (15 source files plus manifest and recovery note). Original checkpoint-008-20261206-231754 backup remains unchanged.
+
+## INT-001B.1B.3 - CLI redaction correction and CHECKPOINT-008R3
+
+- **Status:** UNIT_VERIFIED offline (2026-12-06). Fixed parser argument echo and CLI raw exception output using fixed allowlisted classifications; synthetic sentinel subprocess and serializer tests passed. Final targeted frontend selection 41/41, ESLint 0/0, build 3151 modules and bundle scan 0 hits. CHECKPOINT-008R2 stopped after the backend commit and initial pre-correction backup; CHECKPOINT-008R3 finalizes a separate backup and the remaining frontend/documentation commits. No live CDP, Chrome or fixture action.
+- **Next:** INT-001B.2A remains proposed and NOT_STARTED; actual appointment fixture provision, independent verification and cleanup need separate authorization. INT-001B.2 remains NOT_STARTED/NOT_VERIFIED.
+
+## CHECKPOINT-008R2 - Protected appointment browser preparation
+
+CHECKPOINT-008R2 (2026-12-06): The original CHECKPOINT-008 and CHECKPOINT-008R stopped during review before backup/staging/commit. INT-001B.1B.1 bounded the active CDP lifecycle; INT-001B.1B.2 corrected cumulative cleanup timing and late connecting-socket disposal. CHECKPOINT-008R2 passed lifecycle review but stopped on staged CLI redaction; INT-001B.1B.3 corrected it. Protected 15-file source-only backup: D:/BACKUPS/MediNexus/checkpoint-008-20261206-231754/ (manifest hashes refreshed after documentation finalization). Backend commit 28ac2fb3 and corrected frontend commit 2ff8bc8 are complete; this documentation commit completes CHECKPOINT-008R3; no push, database connection, browser/CDP run, service startup, migration or fixture action. INT-001B.1/1A/1B/1B.1/1B.2 are offline completed/UNIT_VERIFIED only. Actual CDP/Chrome behavior and appointment fixture provision/cleanup remain NOT_VERIFIED. INT-001B.2 and proposed INT-001B.2A are NOT_STARTED; INT-001 overall remains open. BE-008, dialog focus trapping, QA-010B, DB-001 historical/deployed proof and SEC-001 remain outstanding.
+
+## INT-001B.2A - Live appointment fixture lifecycle verification
+
+- **Status / owner:** PROPOSED, NOT_STARTED / coordinator and backend operator. Under separate authorization, provision the exact disposable appointment profile, independently verify and perform ownership-scoped cleanup without the browser stack. Do not infer persisted behavior from offline mocks.
+
+## INT-001B.1B.2 - Shared cleanup deadline & late socket correction (CHECKPOINT-008R review fix)
+
+- **Owner / status:** Antigravity / UNIT_VERIFIED offline (2026-12-06). Triggered after `CHECKPOINT-008R` stopped during fresh review due to: (1) `releasePausedRequests` reusing a static initial timeout across sequential continuations (exceeding `2000 ms` teardown with multiple stalled requests); and (2) `openBoundedSocket` detaching `'open'` before calling `safeCloseSocket` when initial close fails or leaves a socket connecting. Updated `frontend/test_tools/int001b_appointment_response_loss.js` and `.test.js` so drain (`250 ms`), sequential paused continuations, and `Fetch.disable` recompute remaining time from one absolute `cleanupDeadlineAt` (`2000 ms` max), stopping new awaited work at `0 ms`, and `abandonConnectingSocket` retains minimal late-disposal listeners until terminal close. Bounded Node tests: `39/39` passed (including 20 new deterministic cleanup/late-socket cases), ESLint `0/0`, Vite build `3,151` modules, `0` bundle hits. `CHECKPOINT-008` requires a fresh review (`CHECKPOINT-008R2`); actual Chrome behavior and `INT-001B.2` remain `NOT_STARTED`/`NOT_VERIFIED`.
+
+## INT-001B.1B.1 - Bounded CDP lifecycle correction (CHECKPOINT-008 review fix)
+
+- **Owner / status:** Antigravity / UNIT_VERIFIED offline (2026-12-06). Triggered after `CHECKPOINT-008` stopped during review for unbounded target discovery, unbounded WebSocket handshakes, post-enablement `timeoutMs` start, and an unverified Chrome disconnect-release claim. Updated `frontend/test_tools/int001b_appointment_response_loss.js`, `_cli.js`, and `.test.js` with a shared `config.timeoutMs` active lifecycle deadline + `2000 ms` cleanup grace (`250 ms` drain grace; `timeoutMs + 2000 ms` max), bounded `fetchFn`/`response.json()`, `openBoundedSocket`, bounded CDP commands, paused-ID retention on failed non-matching release, and truthful `disarmResult` (`not_armed`, `disarmed_and_disabled`, `cleanup_uncertain_*`). Restored `INT-001B.1B` to `UNIT_VERIFIED` offline (`37/37` bounded Node tests including all 23 deterministic lifecycle cases, ESLint `0/0`, Vite build `3,151` modules, `0` bundle hits). `CHECKPOINT-008` requires a fresh review; actual CDP interception, Chrome disconnect behavior, and `INT-001B.2` remain `NOT_STARTED`/`NOT_VERIFIED`.
+
+## INT-001B.1A - Appointment browser fixture extension
+
+- **Owner / status:** Codex / UNIT_VERIFIED offline (2026-12-06). Explicit `appointments` profile extends the protected QA-010B fixture with synthetic appointments, inactive Doctor 2, linked encounter, redacted side-effect verification, strict v2 manifest and scoped cleanup. Targeted isolated selection: 106 passed, 17 persisted skipped. No database connection or live fixture action. See INT-001B plan and TEST_RESULTS.
+- **Boundary:** INT-001B.2 remains NOT_STARTED/NOT_VERIFIED; live fixture behavior and browser claims require separate authorized execution.
+
+## INT-001B.1B - Appointment response-loss controller
+
+- **Owner / status:** Antigravity / UNIT_VERIFIED offline (2026-12-06). Added standalone test-only CDP controller under `frontend/test_tools/` (`int001b_appointment_response_loss.js`, `int001b_appointment_response_loss_cli.js`, `int001b_appointment_response_loss.test.js`), strictly outside `frontend/src/` and excluded from `frontend/dist`. Supports one-shot `response_loss`, `timeout`, `malformed_200`, `server_500`, and `server_503` modes for `POST /appointments/{id}/cancel` and `/reschedule` after matching `200`, without `Idempotency-Key` assumptions or production edits. Bounded Node tests: 31 passed (10 new + 8 `qa010a2` + 13 `FE-002A`), targeted ESLint `0 errors/0 warnings`, Vite build `3,151` modules passed, bundle exclusion verified. Actual CDP interception, fixture provisioning, and live browser execution (`INT-001B.2`) remain `NOT_STARTED` / `NOT_VERIFIED`. Dialog `Tab` focus trapping remains outstanding accessibility work; no frontend production edit occurred.
+
 ## CHECKPOINT-007 — Protected INT-001A source backup and local commits
 
 - **Scope / status:** COMPLETED locally (2026-12-06). Eleven authorized files: one persisted test module, one runbook and nine shared documentation files. Restricted source-only backup `D:/BACKUPS/MediNexus/checkpoint-007-20261206-215216/` has a manifest, SHA-256/size inventory and recovery note; no Git history or protected evidence logs. Two scoped local commits are recorded in the final checkpoint report. Prior 94 isolated, 41 harness and 17 persisted passes were reviewed, not rerun. No push, browser work or database run. INT-001A is INTEGRATION_VERIFIED only for tested disposable PostgreSQL; the original pytest wrapper exit code was blank.
 
 ## INT-001B.1 — Appointment browser/API preparation
 
-- **Priority / owner / status:** P1 / coordinator and frontend / NOT_STARTED. Plan isolated browser/API execution, exact synthetic fixture ownership and cleanup, resource gates, response-loss simulation, and account/session observations. Separate authorization; no browser work in CHECKPOINT-007.
+- **Priority / owner / status:** P1 / coordinator and frontend / COMPLETED (preparation only, 2026-12-06). See [INT-001B plan](INT001B_BROWSER_API_PLAN.md).
+- **Scope / evidence:** Reviewed `FE-002`/`FE-002A` frontend modules, `BE-002`/`BE-002A` backend appointment contracts, `backend/scripts/qa010b_browser_fixture.py`, and `frontend/test_tools/qa010a2_response_loss.js`. Documented browser/API verification matrix A–H, disposable DB safety gates, resource-conscious execution plan (`1,272 MiB` measured free RAM; Chrome/Edge available, no Playwright/Selenium), minimal proposed fixture extension (`encounters`, restricted `Doctor 2`, redacted notification/audit verification), and narrowly scoped one-shot appointment CDP response-loss/fault design. No live database, service, browser, or production source change occurred.
 
 ## INT-001B.2 — Live appointment browser workflow verification
 
-- **Priority / owner / status:** P1 / coordinator and frontend / NOT_STARTED. Requires reviewed INT-001B.1 preparation and separately authorized browser/API/disposable-database run. Verify frontend controls and recovery against committed state. INT-001 overall remains open; BE-008 remains NOT_STARTED.
+- **Priority / owner / status:** P1 / coordinator and frontend / NOT_STARTED (NOT_VERIFIED). Requires reviewed [INT-001B plan](INT001B_BROWSER_API_PLAN.md), `INT-001B.1A` fixture profile and `INT-001B.1B` response-loss controller (both `UNIT_VERIFIED` offline), satisfied RAM gate (`>= 2,048 MiB` proposed browser-stack floor), and separately authorized browser/API/disposable-database run. Verify frontend controls and recovery against committed state. INT-001 overall remains open; BE-008 remains NOT_STARTED.
 
 ## INT-001A.1 — Persisted appointment test preparation
 
