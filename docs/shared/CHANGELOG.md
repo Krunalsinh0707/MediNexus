@@ -1,5 +1,7 @@
 # Coordinated development changelog
 
+2026-12-07 - INT-001B.2A.R: Reconciled the approved operator-run disposable appointment fixture lifecycle as INTEGRATION_VERIFIED for that scope. Read-only protected inspection confirmed the cleaned v2 manifest and PostgreSQL startup/shutdown log markers; operator-reported provision, independent verification, scoped cleanup, post-cleanup schema/privilege/session checks and shutdown results are recorded in TEST_RESULTS. The earlier RAM preflight was a safe no-mutation stop. INT-001B.2B and INT-001B.2C and browser/API/CDP remain NOT_STARTED/NOT_VERIFIED. Documentation only; no live repeat, source change, commit, or push.
+
 Finalized protected source-only backup: D:/BACKUPS/MediNexus/checkpoint-008-final-20261206-233443/ (15 source files plus manifest and recovery note). Original checkpoint-008-20261206-231754 backup remains unchanged.
 
 2026-12-06 - INT-001B.1B.3 / CHECKPOINT-008R3: CHECKPOINT-008 and CHECKPOINT-008R stopped on lifecycle findings; CHECKPOINT-008R2 passed those reviews and created backend commit 28ac2fb3 plus an initial protected backup, then stopped on staged CLI redaction. Replaced argument-dependent parser error and raw CLI exception output with fixed allowlisted classifications; added synthetic sentinel subprocess and serializer tests. Combined frontend offline selection 41/41 passed. Separate finalized source-only backup and remaining scoped frontend/documentation commits complete this checkpoint. Live CDP, Chrome and fixture lifecycle remain unverified.

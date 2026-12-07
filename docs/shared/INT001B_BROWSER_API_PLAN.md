@@ -1,5 +1,9 @@
 # INT-001B.1 Appointment Browser/API Integration Plan
 
+## INT-001B.2A.R fixture lifecycle evidence (2026-12-07)
+
+One approved operator run on the exact disposable PostgreSQL target provisioned the `appointments` profile (exit 0), independently verified seven synthetic appointments and the linked encounter (verify exit 0), then performed scoped cleanup (exit 0) and a cleaned-state verification (exit 0). The operator reports 4 users, 2 doctors, 1 department, 7 appointments (5 REQUESTED, 1 CONFIRMED, 1 CANCELLED), 1 linked CHECKED_IN encounter, no notification/audit/other rows, and final zero rows in all 104 tables with both-role schema/privilege checks passing. The protected v2 manifest for run `548ad37d-57d6-4937-8bda-b974fe4e741b` was inspected read-only in `cleaned` state; the PostgreSQL log confirms startup and fast shutdown. Console counts/exits and verifier results are operator-reported, not independently reread from the database in reconciliation. An earlier low-RAM preflight stopped safely before startup or mutation. **INT-001B.2A is INTEGRATION_VERIFIED only for the fixture lifecycle.** The execution used the DB-only 1024 MiB pre-start/512 MiB post-start gates; it does not satisfy the separate browser-stack floors. Available RAM on reconciliation was 757 MiB, below the proposed 2048 MiB pre-stack floor. INT-001B.2B and INT-001B.2C remain NOT_STARTED; browser/API workflows, Chrome/CDP interception, and response-loss behavior remain NOT_VERIFIED. See TEST_RESULTS for evidence and boundaries.
+
 Finalized protected source-only backup: D:/BACKUPS/MediNexus/checkpoint-008-final-20261206-233443/ (15 source files plus manifest and recovery note). Original checkpoint-008-20261206-231754 backup remains unchanged.
 
 ## INT-001B.1B.3 redacted CLI output and CHECKPOINT-008R3 (2026-12-06)
@@ -859,13 +863,15 @@ netstat -ano -p tcp | Select-String ':(15432|5432|8000|5173|9223)\s'
 |---|---|---|
 | Clean baseline & offline unit/persisted proof | **READY** (`BE-002`, `BE-002A`, `FE-002`, `FE-002A`, `INT-001A` verified) | Preserve clean baseline |
 | Disposable cluster `15432` & separate passfiles | **READY** (`7713911594975124980`, `d3e4f5a6b7c8`, `INT-001A.3` verified) | Reverify live before fixtures |
-| Available RAM (`>= 2,048 MiB` proposed floor) | **NOT_READY** (`1,272 MiB` measured with IDE/agent open) | Close IDE/background apps; recheck RAM before start |
-| Extended appointment fixture/verify/cleanup (`--profile appointments`, `encounters`, `Doctor 2`, notification/audit redacted summary) | **UNIT_VERIFIED offline** by `INT-001B.1A` (no persisted proof) | Live exact-target fixture/cleanup verification still required in `INT-001B.2` |
-| Standalone appointment response-loss/fault CDP controller (`frontend/test_tools/int001b_appointment_response_loss*`) | **UNIT_VERIFIED offline** by `INT-001B.1B.2` / `INT-001B.1B.1` / `INT-001B.1B` (absolute shared cleanup deadline + late connecting-socket disposal + mocked CDP transport only; actual Chrome behavior unverified) | Fresh `CHECKPOINT-008R2` review; live CDP browser interception still required in `INT-001B.2` |
+| Available RAM (`>= 2,048 MiB` proposed floor) | **NOT_READY** (`757 MiB` measured 2026-12-07 during reconciliation) | Close IDE/background apps; recheck all staged RAM gates before browser-stack startup |
+| Extended appointment fixture/verify/cleanup (`--profile appointments`, `encounters`, `Doctor 2`, notification/audit redacted summary) | **INTEGRATION_VERIFIED for DB-only fixture lifecycle** by `INT-001B.2A` (one synthetic run, cleaned baseline) | Repeat fresh exact-target/empty-baseline gates for separately authorized browser execution; do not reuse the cleaned run |
+| Standalone appointment response-loss/fault CDP controller (`frontend/test_tools/int001b_appointment_response_loss*`) | **UNIT_VERIFIED offline** by `INT-001B.1B.3` / `.2` / `.1` (CHECKPOINT-008R3 complete; mocked CDP transport only, actual Chrome behavior unverified) | Live CDP browser interception remains for separately authorized `INT-001B.2C` |
 | Modal `Tab` focus-trap looping (`CancelAppointmentModal`, `RescheduleAppointmentModal`) | **OPEN** (initial focus and `Escape` exist; `Tab` trapping outstanding) | Tracked as outstanding accessibility work (do not block `INT-001B.2` observation; record honestly) |
-| Explicit live execution authorization for `INT-001B.2` | **NOT_STARTED** | Coordinator/operator approval |
+| Explicit live execution authorization for `INT-001B.2B and INT-001B.2C` | **NOT_STARTED** | Separate coordinator/operator approval; INT-001B.2A approval covered only the fixture lifecycle |
 
 ### Recommended next task
+
+Current recommendation (2026-12-07): Prepare INT-001B.2B normal browser/API workflow under separate authorization and a fresh exact-target/empty-baseline gate. Require at least 2048 MiB before stack start, 1792 after PostgreSQL, 1400 after FastAPI, 1100 after Vite, and 512 after one browser tab; preserve the established 1024/512 MiB database gates, one worker/tab and protected passfiles. Current 757 MiB is insufficient. INT-001B.2C CDP response-loss trials remain a separate NOT_STARTED phase with fresh authorization and independent persisted-state checks. The numbered list below is historical INT-001B.1 planning context.
 
 1. **Protected checkpoint (`CHECKPOINT-008R2` — fresh review required):** `CHECKPOINT-008R` stopped during review due to shared-cleanup-deadline and late-socket-disposal findings; submit the updated `INT-001B.1` / `INT-001B.1A` / `INT-001B.1B` / `INT-001B.1B.1` / `INT-001B.1B.2` scope for a fresh protected checkpoint review before live runs.
 2. **Then:** Authorize **`INT-001B.2`** standalone operator execution when available RAM meets `>= 2,048 MiB` (or run in small batches under satisfied memory gates).

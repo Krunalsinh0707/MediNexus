@@ -5,7 +5,7 @@ Finalized protected source-only backup: D:/BACKUPS/MediNexus/checkpoint-008-fina
 ## INT-001B.1B.3 - CLI redaction correction and CHECKPOINT-008R3
 
 - **Status:** UNIT_VERIFIED offline (2026-12-06). Fixed parser argument echo and CLI raw exception output using fixed allowlisted classifications; synthetic sentinel subprocess and serializer tests passed. Final targeted frontend selection 41/41, ESLint 0/0, build 3151 modules and bundle scan 0 hits. CHECKPOINT-008R2 stopped after the backend commit and initial pre-correction backup; CHECKPOINT-008R3 finalizes a separate backup and the remaining frontend/documentation commits. No live CDP, Chrome or fixture action.
-- **Next:** INT-001B.2A remains proposed and NOT_STARTED; actual appointment fixture provision, independent verification and cleanup need separate authorization. INT-001B.2 remains NOT_STARTED/NOT_VERIFIED.
+- **Next:** INT-001B.2A is now INTEGRATION_VERIFIED for the disposable fixture lifecycle (see its current entry below). INT-001B.2B and INT-001B.2C and browser/API/CDP remain NOT_STARTED/NOT_VERIFIED.
 
 ## CHECKPOINT-008R2 - Protected appointment browser preparation
 
@@ -13,7 +13,11 @@ CHECKPOINT-008R2 (2026-12-06): The original CHECKPOINT-008 and CHECKPOINT-008R s
 
 ## INT-001B.2A - Live appointment fixture lifecycle verification
 
-- **Status / owner:** PROPOSED, NOT_STARTED / coordinator and backend operator. Under separate authorization, provision the exact disposable appointment profile, independently verify and perform ownership-scoped cleanup without the browser stack. Do not infer persisted behavior from offline mocks.
+- **Status / owner:** INTEGRATION_VERIFIED for the disposable fixture lifecycle (2026-12-07, INT-001B.2A.R reconciliation) / coordinator and backend operator. One approved appointment-profile provision (exit 0), independent persisted verification (exit 0), scoped cleanup (exit 0), cleaned-manifest verification (exit 0), both-role installed checks, privilege/session gates, and exact-cluster shutdown were reported. The protected v2 manifest was independently inspected in state `cleaned`; the protected PostgreSQL log confirms ready and fast-shutdown markers. See TEST_RESULTS for evidence attribution and limits. An earlier low-RAM preflight stopped safely before startup or mutation; it was not a fixture lifecycle failure.
+
+## INT-001B.2B and INT-001B.2C - Browser/API follow-on phases
+
+- **Status:** NOT_STARTED / NOT_VERIFIED. Normal browser/API workflow and response-loss/CDP execution require separate authorization, a fresh exact-target and empty-baseline preflight, protected synthetic fixtures, and satisfied browser-stack RAM gates (2048 MiB before stack start; 1792 after PostgreSQL; 1400 after FastAPI; 1100 after Vite; 512 after one browser tab). Available RAM measured during this reconciliation was 757 MiB. Do not infer browser behavior from INT-001B.2A. Preserve one-worker/one-tab limits and the separate protected passfiles. BE-008 and modal Tab focus trapping remain open.
 
 ## INT-001B.1B.2 - Shared cleanup deadline & late socket correction (CHECKPOINT-008R review fix)
 
