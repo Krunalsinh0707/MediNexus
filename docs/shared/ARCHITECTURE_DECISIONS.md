@@ -1,5 +1,15 @@
 # Architecture decision register
 
+CLOUD-004 final review (2026-12-07): Closed a Docker volume-alias gap: inspect the backing volume, require local driver/scope without options and the exact mountpoint, and reject overlapping or ambiguous application mount paths. Eight added offline regressions pass; no Docker or database request was made.
+
+## ADR-010 — Explicit Linux disposable approval and private artifact boundary
+
+- **Date/status:** 2026-12-07 / CLOUD-004 implemented, UNIT_VERIFIED offline.
+- **Decision:** Keep Windows DB-002 as the default unchanged target. Linux is opt-in and requires protected operator-supplied JSON containing independently observed resource identities; no Linux cluster ID or approved resource default is shipped. Validate local Docker identity separately from each database connection, distinguishing host and container ports. Bind Linux fixture manifests to the complete approved profile.
+- **Protection:** Reject symlinks, hardlinks, untrusted ownership, permissive leaves/parents and unsupported POSIX ACLs. Current shared Codespace /tmp and workspace parents are unsuitable; use operator-private home storage. Same-UID processes/root remain trusted. Use a fixed local Docker socket, exact cloud-storage exclusions and a protected read-only container password-file mount.
+- **Execution:** Single authorized fixture phase per invocation, environment/dotenv isolation, RAM/cgroup gates, identity before locks, preserved transaction/clinical/ownership checks, no automatic retry or cleanup after ambiguity. The wrapper's ephemeral signing key exists only to permit password-hashing imports and does not change application authentication.
+- **Consequences:** CLOUD-005 must independently provision/approve resources, helper, credentials and schema; old Windows bootstrap/persisted suites are not automatically portable. No application API contract changes or live integration proof.
+
 ## ADR-009 — Completed patient chat operation identity
 
 - **Date / status:** 2026-12-03 / BE-006B source implemented and isolated-test verified; migration and PostgreSQL concurrency not verified.

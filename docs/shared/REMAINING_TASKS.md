@@ -1,5 +1,18 @@
 # Remaining tasks
 
+## CLOUD-004 — Linux-compatible disposable integration harness
+
+- **Owner/status:** Codex / UNIT_VERIFIED offline (2026-12-07), final review complete; local commit authorized.
+- **Implemented:** Strict Linux ownership/mode/type/symlink/parent/ACL checks; explicit protected JSON target evidence; exact Docker/PostgreSQL/role/directory/schema checks; cloud database/container/storage exclusions; bounded local inspection; protected manifests bound to target; environment-isolated, separately authorized fixture phases with RAM gates and no automatic retry/cleanup.
+- **Evidence:** 238 passed, 17 persisted skipped; exact commands and qualification in TEST_RESULTS. Existing Windows behavior tested with mocks on Linux only. No application source, migration or frontend change.
+- **Limits:** Existing Windows-targeted persisted suites and bootstrap procedures were not ported or executed. Live Linux lifecycle and native Windows execution remain NOT_VERIFIED.
+
+## CLOUD-005 — Separately approved Linux disposable provisioning
+
+- **Status:** NOT_STARTED. No real Linux target/profile/system ID is approved by CLOUD-004.
+- **Required:** Review immutable image, dedicated loopback port (excluding 5432/15432), isolated container/network/volume and protected password-file bind; independently observe IDs; create protected operator evidence, separate credentials/restricted roles and maintenance-owned helper; review Linux bootstrap/migration route; verify current schema/clinical guards/grants/empty baseline independently before separately authorizing one synthetic fixture lifecycle.
+- **Constraints:** Preserve medinexus_cloud, medinexus-cloud-db and its storage. No reuse of the application database. Credential rotation, SEC-001, browser/auth and INT-001B.2B/C remain separate open work. See [Linux runbook](../../backend/docs/linux_disposable_harness.md).
+
 Finalized protected source-only backup: D:/BACKUPS/MediNexus/checkpoint-008-final-20261206-233443/ (15 source files plus manifest and recovery note). Original checkpoint-008-20261206-231754 backup remains unchanged.
 
 ## INT-001B.1B.3 - CLI redaction correction and CHECKPOINT-008R3

@@ -1,5 +1,95 @@
 # Test and verification register
 
+## CLOUD-004 final review and authorized local commit (2026-12-07)
+
+Reviewed all 17 task paths, including all five new files. Found and fixed a
+storage-isolation gap: a differently named Docker volume could alias existing
+storage through driver options. The harness now independently inspects the
+volume, requires local driver/scope with no options and exact mountpoint,
+and rejects overlapping or ambiguous application mount source paths. Eight
+additional offline regressions cover driver/option/identity/path mismatches.
+
+Final review checks: exact 17-path scope confirmed; all seven Python modules
+parse successfully; `git diff --check` exit 0. Added-line/new-file credential
+pattern scan found zero high-risk hits; manual review found only synthetic test
+identities and no runtime artifacts/configuration changes. Existing push
+protections remain unchanged. No native Windows or live integration claim.
+
+Repeated the exact isolated six-module command below after this fix:
+**238 passed, 17 persisted skipped in 3.33s**, exit 0. Generated private
+synthetic directory: `/home/codespace/.medinexus-cloud004-unit-ivswol7j`.
+The prior 230/17 implementation evidence remains below as historical evidence.
+Status remains UNIT_VERIFIED offline; native Windows and live Linux behavior
+remain NOT_VERIFIED. No live DB/Docker action, provisioning, service restart,
+application data mutation, runtime configuration edit or push.
+
+Only the original 17 CLOUD-004 paths are authorized for this local commit,
+using message `feat(testing): add Linux disposable integration harness`.
+Credential rotation, SEC-001 and CLOUD-005 remain open.
+
+## CLOUD-004 — Linux disposable harness offline evidence (2026-12-07)
+
+Baseline: `main` / `122a0f00fa81d6baa2df4190771241e3310bb82c`; initially clean.
+Final selection: **230 passed, 17 skipped in 3.32s**, exit 0. The 17 skips
+are the opt-in Windows-targeted INT-001A persisted cases; no live mutation
+opt-ins were supplied. Native Windows execution and live Linux Docker/DB
+behavior are NOT_VERIFIED. Tests use synthetic filesystem artifacts and mocked
+connections/container inspection; no database/container provisioning or fixture
+provision/cleanup command was executed against a live service.
+
+Exact final command from the workspace root:
+
+```bash
+python3 - <<'PY'
+import os,subprocess,tempfile
+root=tempfile.mkdtemp(prefix='.medinexus-cloud004-unit-',dir='/home/codespace');os.chmod(root,0o700)
+values={k:v for k,v in os.environ.items() if not k.startswith(('HMS_','PG')) and 'DATABASE_URL' not in k}
+values.update(PYTHON_DOTENV_DISABLED='1',SECRET_KEY='cloud004-offline-synthetic-signing-key-not-for-runtime',TMPDIR=root)
+r=subprocess.run(['.venv/bin/python','-m','pytest','-q','tests/test_linux_disposable_harness.py','tests/test_disposable_lab_harness.py','tests/test_qa010b_browser_fixture.py','tests/test_integration_harness.py','tests/test_fresh_db_bootstrap.py','tests/test_int001a_persisted.py'],cwd='backend',env=values)
+print('Synthetic test directory:',root)
+raise SystemExit(r.returncode)
+PY
+```
+
+Executed outside the sandbox using the authorized private-fixture test context;
+final generated directory `/home/codespace/.medinexus-cloud004-unit-f0exz9_f`.
+The signing key above is a public synthetic test constant, never an application
+credential. Live DB URLs and all inherited HMS/PG mutation options are removed.
+
+Coverage includes private Linux files/directories, permissions/ownership/ACLs,
+symlinks/hardlinks/FIFOs, protected parent boundaries, missing opt-ins, cloud DB
+and port rejection, cluster/version/owner/helper/container/network/volume
+mismatches, local bounded Docker dispatch, libpq isolation, profile-bound
+cleanup rejection, foreign-row rejection, prepared manifests after simulated
+precommit failure and uncertain commit, redacted CLI/parser output, cgroup
+ancestor memory limits and existing Windows ACL dispatch through mocks.
+Existing transaction/schema/clinical/fixture/bootstrap regressions pass.
+
+Earlier attempts, all offline: initial three-module selection stopped at
+collection because an existing auth import requires `SECRET_KEY` (exit 2).
+After supplying the synthetic test key, the first Linux path run had 6 failed,
+124 passed, 17 skipped (exit 1): strict validators correctly rejected the
+sandbox's virtual root identity and shared inherited POSIX ACL boundary.
+Read-only host metadata confirmed `/tmp` default ACLs and unsuitable shared
+workspace permissions. Shared permissions were not modified. Private home
+fixtures and a separately protected Linux upload-parent contract resolved
+this without relaxing protection. Intermediate selections: 218 passed/17
+skipped (3.05s), then 227 passed/17 skipped (3.38s); additional memory/Docker
+dispatch tests produced the final 229/17 intermediate result; the final credential-pinning regression produced 230/17 above.
+
+CLOUD-005 must separately authorize resources, credentials, helper/schema
+setup and actual synthetic lifecycle verification. Credential rotation,
+SEC-001 and INT-001B.2B/C remain open. No commit, push, migration, runtime
+configuration edit, service restart or application database mutation.
+
+Final source-only checks: `git diff --check` exit 0; Python AST parsing of
+all seven changed/new Python modules passed. `git diff --cached --quiet`
+exit 0 (nothing staged). HEAD remains `122a0f00fa81d6baa2df4190771241e3310bb82c`;
+`push.default=nothing` and the disabled origin push URL are unchanged.
+Working tree: 12 modified and 5 new files, all within backend test tooling,
+the Linux runbook and relevant shared documentation. Backend `src/` and the
+frontend are unchanged. No runtime credential contents were inspected.
+
 INT-001B.2A.R offline reconciliation (2026-12-07): **INT-001B.2A INTEGRATION_VERIFIED for one disposable appointment fixture lifecycle only.** Baseline `main`/HEAD `e7207d2f1bb2321eeca450646b6a7a25080a4191`, clean worktree before documentation edits. Operator used protected `D:/MediNexus-TestDB/db002/logs/INT001B2A_M_manual_execution.ps1` on `127.0.0.1:15432/medinexus_lab_disposable_test` as `medinexus_db002_test`, system ID `7713911594975124980`. Earlier low-RAM preflight stopped before PostgreSQL startup, connection, or fixture mutation; the completed run met gates: RAM pre-start/post-start/pre-provision/pre-verify/pre-cleanup/post-cleanup-verify **1165/1142/1235/1861/1405/1390 MiB**; D: free **134.75 GiB**. Operator-reported commands and exits: `scripts/db003_verify.py installed medinexus_db002_admin` and `... medinexus_db002_test` before/after (pass); `scripts/qa010b_browser_fixture.py provision --profile appointments --artifact-dir <protected directory>` (0); `verify --profile appointments --artifact-dir <protected directory> --run-id <run ID> --verify-field appointments --verify-field encounters --verify-field notifications --verify-field audit_logs` (0); analogous `cleanup --profile appointments ... --run-id <run ID>` (0); post-cleanup `verify` (0); restricted-role privilege gate PASS, active/idle test-role transactions 0. Independent persisted read reportedly found users 4, doctors 2, departments 1, appointments 7 (REQUESTED 5, CONFIRMED 1, CANCELLED 1), CHECKED_IN linked encounter 1, notifications/audit 0, all other application tables 0. Both-role installed checks reportedly preserved revision `d3e4f5a6b7c8`, 104 tables, 1081 columns, 1334 constraints, 479 indexes, 3 public functions, 4 triggers, and post-cleanup 0 rows in all 104 tables. Operator-reported exact-cluster stop exit 0, pg_ctl status exit 3/no server, control state shut down, no 15432 listener. No browser/API/CDP run.
 
 Protected evidence inspected read-only in reconciliation: `D:/MediNexus-TestDB/db002-private/qa010b-int001b2a-20261207-112036/qa010b-548ad37d-57d6-4937-8bda-b974fe4e741b.json` is a regular non-reparse, operator-only 635-byte v2 `appointments` manifest in `cleaned` state, with exact run ID/system ID/database/role, fixture date `2026-12-28`, slot `09:00 AM` (SHA-256 `F587FA53AC2EB5B2D3AD85AAF79CECFC4E9955E27A354823A1A1A61371E910D0`). Protected `int001b2a-20261207-112036.pg.log` (1583 bytes; SHA-256 `A8A2E94965EBB8782BEE664B43896CDD258AC9019D4B598E97077F77CE763EB3`) contains loopback 15432 listening, ready, fast-shutdown-request, and shut-down markers. No protected fixture stdout/stderr log was available to independently reconstruct per-command exit codes or row counts; those facts remain operator-reported. Reconciliation made no database connection, mutation, service start, or test run. Historical offline suites were not rerun. INT-001B.2B and INT-001B.2C and browser/API/CDP remain NOT_STARTED/NOT_VERIFIED.

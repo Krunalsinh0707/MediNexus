@@ -8,7 +8,9 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from src.schema_registry import current_metadata
+from linux_disposable_target import load_profile, connection_args
 
 
 DATABASE = "medinexus_lab_disposable_test"
@@ -27,6 +29,23 @@ EXPECTED_CONSTRAINTS = {
 
 
 def verify(mode, role):
+    target = load_profile()
+    if target:
+        if mode != "installed" or role != target["test_role"]:
+            raise ValueError("Linux verifier requires installed schema and restricted test role")
+        from qa010b_browser_fixture import require_execution_environment
+        from disposable_lab_harness import read_only_snapshot, require_empty_rows
+        url = require_execution_environment("verify", target=target)
+        import os
+        engine = create_engine(url, hide_parameters=True, connect_args=connection_args(os.environ))
+        try:
+            snapshot = read_only_snapshot(engine, url, tuple(current_metadata().tables),
+                                          target["system_id"], target=target)
+            require_empty_rows(snapshot)
+            return {"profile": "linux_docker", "revision": "d3e4f5a6b7c8",
+                    "tables": len(snapshot), "rows": 0}
+        finally:
+            engine.dispose()
     url = f"postgresql+psycopg://{role}@127.0.0.1:15432/{DATABASE}"
     engine = create_engine(url, connect_args={"connect_timeout": 5})
     try:

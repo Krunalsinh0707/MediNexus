@@ -21,6 +21,9 @@ from integration_harness import (
     fingerprint_rows, reject_schema_write, synthetic_identity,
 )
 from src.schema_registry import current_metadata
+from linux_disposable_target import (
+    load_profile, verify_container, verify_database, verify_libpq_environment, connection_args,
+)
 
 
 # This is a candidate, not authorization to create or use a database.
@@ -32,9 +35,10 @@ EXPECTED_HEAD = "d3e4f5a6b7c8"
 NATIVE_DATA_DIRECTORY = Path("D:/MediNexus-TestDB/db002/pgdata")
 
 
-def require_target(environ=None):
+def require_target(environ=None, *, target=None):
     """Validate a process-supplied URL against an independently approved name."""
     values = os.environ if environ is None else environ
+    target = load_profile(values) if target is None else target
     if values.get("HMS_DISPOSABLE_LAB_TESTS") != "1":
         raise IntegrationSafetyError("Explicit disposable lab test opt-in is required")
     if values.get("PYTHON_DOTENV_DISABLED") != "1":
@@ -44,13 +48,21 @@ def require_target(environ=None):
     upload_root = values.get("HMS_DISPOSABLE_LAB_UPLOAD_ROOT", "")
     temporary_root = Path(tempfile.gettempdir()).resolve()
     candidate = Path(upload_root).resolve() if upload_root else None
+    if target:
+        from protected_artifacts import verify_linux_path
+        candidate = verify_linux_path(upload_root)
+        if not candidate.is_dir():
+            raise IntegrationSafetyError("Linux upload root must be a private directory")
+        temporary_root = Path(values["HMS_LINUX_DISPOSABLE_PROFILE_FILE"]).parent
     if not candidate or candidate.parent != temporary_root or \
        not candidate.name.startswith("medinexus-db002-uploads-"):
         raise IntegrationSafetyError("An isolated disposable upload directory is required")
     if values.get("HMS_DISPOSABLE_LAB_APPROVED_DATABASE") != DISPOSABLE_DATABASE:
         raise IntegrationSafetyError("The disposable database name was not separately approved")
-    if values.get("HMS_DISPOSABLE_LAB_APPROVED_DATA_DIRECTORY", "").replace("\\", "/").casefold() != \
-       NATIVE_DATA_DIRECTORY.as_posix().casefold():
+    directory = values.get("HMS_DISPOSABLE_LAB_APPROVED_DATA_DIRECTORY", "")
+    expected_directory = target["data_directory"] if target else NATIVE_DATA_DIRECTORY.as_posix()
+    if (directory if target else directory.replace("\\", "/").casefold()) != \
+       (expected_directory if target else expected_directory.casefold()):
         raise IntegrationSafetyError("The dedicated native cluster directory was not approved")
     approved_role = values.get("HMS_DISPOSABLE_LAB_APPROVED_ROLE")
     if approved_role != TEST_ROLE:
@@ -58,6 +70,8 @@ def require_target(environ=None):
     system_id = values.get("HMS_DISPOSABLE_LAB_APPROVED_SYSTEM_ID", "")
     if not system_id.isascii() or not system_id.isdecimal() or not 18 <= len(system_id) <= 20:
         raise IntegrationSafetyError("Independent disposable cluster identity evidence is required")
+    if target and system_id != target["system_id"]:
+        raise IntegrationSafetyError("Linux system identity approval differs")
     raw = values.get("HMS_DISPOSABLE_LAB_DATABASE_URL")
     if not raw:
         raise IntegrationSafetyError("Supply the disposable database URL explicitly")
@@ -66,15 +80,23 @@ def require_target(environ=None):
     except Exception:
         raise IntegrationSafetyError("Invalid disposable database URL") from None
     if (url.drivername, url.host, url.port, url.database, url.username) != (
-        "postgresql+psycopg", "127.0.0.1", HOST_PORT,
+        "postgresql+psycopg", "127.0.0.1", target["host_port"] if target else HOST_PORT,
         DISPOSABLE_DATABASE, approved_role,
     ) or url.query:
         raise IntegrationSafetyError("Disposable database target is outside the exact allowlist")
+    if target:
+        if url.password is not None:
+            raise IntegrationSafetyError("Inline disposable credentials are prohibited")
+        verify_libpq_environment(values)
+        verify_container(target)
     return url
 
 
-def verify_connected_target(connection, url, system_id):
+def verify_connected_target(connection, url, system_id, *, target=None):
     """Inspect the restricted connection before any application-table query."""
+    if target:
+        verify_database(connection, url, system_id, target)
+        return
     if connection.execute(text("SELECT current_database()")).scalar_one() != DISPOSABLE_DATABASE:
         raise IntegrationSafetyError("Connected database differs from the approved disposable target")
     address = connection.execute(text("SELECT inet_server_addr()")).scalar_one()
@@ -94,8 +116,8 @@ def verify_connected_target(connection, url, system_id):
         raise IntegrationSafetyError("Connected cluster is not the independently approved instance")
 
 
-def verify_identity(connection, url, system_id):
-    verify_connected_target(connection, url, system_id)
+def verify_identity(connection, url, system_id, *, target=None):
+    verify_connected_target(connection, url, system_id, target=target)
     if connection.execute(text("SELECT current_schema()")).scalar_one() != "public":
         raise IntegrationSafetyError("The current schema is not public")
     revision = connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all()
@@ -210,7 +232,7 @@ def verify_schema_layout(connection, metadata):
         raise IntegrationSafetyError("Disposable public columns differ from the current models")
 
 
-def read_only_snapshot(engine, url, table_names, system_id):
+def read_only_snapshot(engine, url, table_names, system_id, *, target=None):
     """Verify read-only mode and identity before fingerprinting ORM tables."""
     with engine.connect() as connection:
         with connection.begin():
@@ -218,7 +240,10 @@ def read_only_snapshot(engine, url, table_names, system_id):
             mode = connection.execute(text("SELECT current_setting('transaction_read_only')")).scalar_one()
             if mode != "on":
                 raise IntegrationSafetyError("Read-only transaction could not be confirmed")
-            verify_identity(connection, url, system_id)
+            if target:
+                verify_identity(connection, url, system_id, target=target)
+            else:
+                verify_identity(connection, url, system_id)
             verify_schema_layout(connection, current_metadata())
             verify_required_objects(connection)
             verify_operation_objects(connection)
@@ -253,20 +278,23 @@ def orm_rollback_scope(environ=None):
     contain raw connections, background jobs, filesystem writes, or PostgreSQL
     sequence increments. The caller must independently check sequence effects.
     """
-    url = require_target(environ)
     values = os.environ if environ is None else environ
+    target = load_profile(values)
+    url = require_target(values, target=target)
+    options = {"target": target} if target else {}
     system_id = values["HMS_DISPOSABLE_LAB_APPROVED_SYSTEM_ID"]
-    engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5})
+    engine = create_engine(url, hide_parameters=True,
+                           connect_args=connection_args(values) if target else {"connect_timeout": 5})
     tables = tuple(current_metadata().tables)
     try:
-        before = read_only_snapshot(engine, url, tables, system_id)
+        before = read_only_snapshot(engine, url, tables, system_id, **options)
         require_empty_rows(before)
         escaped = False
         try:
             with engine.connect() as connection:
                 outer = connection.begin()
                 try:
-                    verify_identity(connection, url, system_id)
+                    verify_identity(connection, url, system_id, **options)
                     verify_schema_layout(connection, current_metadata())
                     verify_required_objects(connection)
                     verify_operation_objects(connection)
@@ -288,7 +316,7 @@ def orm_rollback_scope(environ=None):
                     if not escaped:
                         outer.rollback()
         finally:
-            after = read_only_snapshot(engine, url, tables, system_id)
+            after = read_only_snapshot(engine, url, tables, system_id, **options)
             if before != after:
                 raise IntegrationSafetyError("Application rows changed despite transaction rollback")
             if escaped:

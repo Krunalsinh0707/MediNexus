@@ -1,5 +1,7 @@
 # Coordinated development changelog
 
+2026-12-07 - CLOUD-004: Added Linux disposable profile/protected-artifact modules, isolated single-phase fixture CLI, offline safety tests and Linux runbook; extended shared fixture/harness/verifier paths while preserving Windows restrictions. Final offline selection 238 passed, 17 persisted skipped. Updated task/status/handoff/security/decision/evidence records. No live DB/Docker action, migration, provisioning, frontend/application feature change, service restart or push. CLOUD-005 and credential rotation remain pending; SEC-001 and INT-001B.2B/C are not resolved.
+
 2026-12-07 - INT-001B.2A.R: Reconciled the approved operator-run disposable appointment fixture lifecycle as INTEGRATION_VERIFIED for that scope. Read-only protected inspection confirmed the cleaned v2 manifest and PostgreSQL startup/shutdown log markers; operator-reported provision, independent verification, scoped cleanup, post-cleanup schema/privilege/session checks and shutdown results are recorded in TEST_RESULTS. The earlier RAM preflight was a safe no-mutation stop. INT-001B.2B and INT-001B.2C and browser/API/CDP remain NOT_STARTED/NOT_VERIFIED. Documentation only; no live repeat, source change, commit, or push.
 
 Finalized protected source-only backup: D:/BACKUPS/MediNexus/checkpoint-008-final-20261206-233443/ (15 source files plus manifest and recovery note). Original checkpoint-008-20261206-231754 backup remains unchanged.

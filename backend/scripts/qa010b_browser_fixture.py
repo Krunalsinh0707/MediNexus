@@ -25,6 +25,8 @@ from disposable_lab_harness import (  # noqa: E402
     verify_schema_layout,
 )
 from src.schema_registry import current_metadata  # noqa: E402
+from linux_disposable_target import load_profile, connection_args  # noqa: E402
+from protected_artifacts import verify_linux_path, read_protected_text  # noqa: E402
 
 
 SYSTEM_ID = "7713911594975124980"
@@ -58,7 +60,7 @@ APPOINTMENT_ACTIONS = frozenset({"appointment_cancelled", "appointment_reschedul
                                  "appointment_status_changed"})
 
 
-def require_execution_environment(action, environ=None):
+def require_execution_environment(action, environ=None, *, target=None):
     values = os.environ if environ is None else environ
     if action not in {"provision", "verify", "cleanup"}:
         raise IntegrationSafetyError("Unsupported fixture action")
@@ -68,9 +70,10 @@ def require_execution_environment(action, environ=None):
         raise IntegrationSafetyError("Fixture provision opt-in is required")
     if action == "cleanup" and values.get("HMS_QA010B_CLEANUP") != "1":
         raise IntegrationSafetyError("Fixture cleanup opt-in is required")
-    if values.get("HMS_DISPOSABLE_LAB_APPROVED_SYSTEM_ID") != SYSTEM_ID:
+    target = load_profile(values) if target is None else target
+    if values.get("HMS_DISPOSABLE_LAB_APPROVED_SYSTEM_ID") != (target["system_id"] if target else SYSTEM_ID):
         raise IntegrationSafetyError("Approved system ID differs from QA-010B target")
-    url = require_target(values)
+    url = require_target(values, target=target)
     if url.password is not None or any(values.get(name) for name in ("PGPASSWORD", "PGSERVICE", "PGOPTIONS")):
         raise IntegrationSafetyError("Inline or inherited PostgreSQL credentials/options are prohibited")
     passfile = Path(values.get("PGPASSFILE", ""))
@@ -88,6 +91,8 @@ def approved_artifact_directory(path, environ=None):
     candidate = Path(path)
     if not approved or not candidate.is_absolute() or candidate.is_symlink():
         raise IntegrationSafetyError("A protected absolute artifact directory is required")
+    if sys.platform == "linux" and os.name == "posix":
+        verify_artifact_acl(candidate)
     candidate = candidate.resolve(strict=True)
     if not candidate.is_dir() or candidate != Path(approved).resolve(strict=True):
         raise IntegrationSafetyError("Artifact directory differs from the approved directory")
@@ -99,6 +104,9 @@ def approved_artifact_directory(path, environ=None):
 
 def verify_artifact_acl(path):
     """Reject Windows ACLs with any principal beyond operator, SYSTEM, or Administrators."""
+    if sys.platform == "linux" and os.name == "posix":
+        verify_linux_path(path)
+        return
     if os.name != "nt":
         raise IntegrationSafetyError("Protected QA artifacts require Windows ACL verification")
     result = subprocess.run(("icacls", str(path)), capture_output=True, text=True, check=False)
@@ -136,7 +144,7 @@ def future_appointment_date(today=None):
     return target
 
 
-def new_manifest(run_id=None, today=None, *, profile=CLINICAL_PROFILE):
+def new_manifest(run_id=None, today=None, *, profile=CLINICAL_PROFILE, target=None):
     if profile not in {CLINICAL_PROFILE, APPOINTMENT_PROFILE}:
         raise IntegrationSafetyError("Unsupported fixture profile")
     run_id = str(UUID(run_id)) if run_id else str(uuid4())
@@ -144,7 +152,7 @@ def new_manifest(run_id=None, today=None, *, profile=CLINICAL_PROFILE):
         "version": MANIFEST_VERSION,
         "run_id": run_id,
         "state": "prepared",
-        "system_id": SYSTEM_ID,
+        "system_id": target["system_id"] if target else SYSTEM_ID,
         "database": "medinexus_lab_disposable_test",
         "role": "medinexus_db002_test",
         "ids": _ids_for_run(run_id, profile),
@@ -153,7 +161,9 @@ def new_manifest(run_id=None, today=None, *, profile=CLINICAL_PROFILE):
     }
     if profile == APPOINTMENT_PROFILE:
         result.update(version=APPOINTMENT_MANIFEST_VERSION, profile=profile)
-    return validate_manifest(result)
+    if target:
+        result["linux_target"] = target.copy()
+    return validate_manifest(result, target=target)
 
 
 def _ids_for_run(run_id, profile=CLINICAL_PROFILE):
@@ -162,13 +172,17 @@ def _ids_for_run(run_id, profile=CLINICAL_PROFILE):
     return dict(zip(sorted(fields), range(base, base + len(fields))))
 
 
-def validate_manifest(data):
+def validate_manifest(data, *, target=None):
     if not isinstance(data, dict):
         raise IntegrationSafetyError("Manifest must be an object")
     profile = data.get("profile", CLINICAL_PROFILE)
     if profile not in {CLINICAL_PROFILE, APPOINTMENT_PROFILE}:
         raise IntegrationSafetyError("Unsupported manifest profile")
     fields = MANIFEST_FIELDS if profile == CLINICAL_PROFILE else MANIFEST_FIELDS | {"profile"}
+    if target:
+        fields = fields | {"linux_target"}
+        if data.get("linux_target") != target:
+            raise IntegrationSafetyError("Manifest Linux target identity differs")
     version = MANIFEST_VERSION if profile == CLINICAL_PROFILE else APPOINTMENT_MANIFEST_VERSION
     id_fields = ID_FIELDS if profile == CLINICAL_PROFILE else APPOINTMENT_ID_FIELDS
     if set(data) != fields:
@@ -181,7 +195,7 @@ def validate_manifest(data):
     if data["run_id"] != run_id or type(data["version"]) is not int or \
        data["version"] != version or data["fixture_date"] != fixture_date.isoformat() or \
        data["state"] not in {"prepared", "committed", "cleaned"} or \
-       data["system_id"] != SYSTEM_ID or data["database"] != "medinexus_lab_disposable_test" or \
+       data["system_id"] != (target["system_id"] if target else SYSTEM_ID) or data["database"] != "medinexus_lab_disposable_test" or \
        data["role"] != "medinexus_db002_test" or data["slot"] != "09:00 AM" or \
        fixture_date.weekday() >= 5:
         raise IntegrationSafetyError("Manifest target or state differs")
@@ -200,11 +214,15 @@ def manifest_path(directory, run_id):
     return directory / f"qa010b-{run_id}.json"
 
 
-def save_manifest(path, manifest, *, create=False):
-    validate_manifest(manifest)
+def save_manifest(path, manifest, *, create=False, target=None):
+    validate_manifest(manifest, target=target)
+    if target:
+        verify_artifact_acl(path.parent)
+        if path.exists() or path.is_symlink():
+            verify_artifact_acl(path)
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
     if create:
-        with path.open("x", encoding="utf-8") as handle:
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
@@ -212,7 +230,7 @@ def save_manifest(path, manifest, *, create=False):
         return
     temporary = path.with_name(path.name + f".{uuid4().hex}.tmp")
     try:
-        with temporary.open("x", encoding="utf-8") as handle:
+        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
@@ -222,12 +240,12 @@ def save_manifest(path, manifest, *, create=False):
         temporary.unlink(missing_ok=True)
 
 
-def load_manifest(path, directory):
+def load_manifest(path, directory, *, target=None):
     if path.parent.resolve() != directory or path.is_symlink() or not path.is_file():
         raise IntegrationSafetyError("Manifest must be a regular file in the approved directory")
     verify_artifact_acl(path)
-    data = json.loads(path.read_text(encoding="utf-8"))
-    validate_manifest(data)
+    data = json.loads(read_protected_text(path) if target else path.read_text(encoding="utf-8"))
+    validate_manifest(data, target=target)
     if path.name != manifest_path(directory, data["run_id"]).name:
         raise IntegrationSafetyError("Manifest filename and run ID differ")
     return data
@@ -250,8 +268,8 @@ def lock_application_tables(connection):
         connection.execute(text(f'LOCK TABLE public."{name}" IN SHARE ROW EXCLUSIVE MODE NOWAIT'))
 
 
-def guard_connection(connection, url):
-    verify_identity(connection, url, SYSTEM_ID)
+def guard_connection(connection, url, *, target=None):
+    verify_identity(connection, url, target["system_id"] if target else SYSTEM_ID, **({"target": target} if target else {}))
     verify_restricted_role(connection)
     verify_schema_layout(connection, current_metadata())
     verify_required_objects(connection)
@@ -536,10 +554,13 @@ def execute(action, artifact_dir, run_id=None, *, profile=CLINICAL_PROFILE,
                                      any(field not in VERIFY_FIELDS for field in verify_fields)):
         raise IntegrationSafetyError("Unsupported verification field")
     values = os.environ if environ is None else environ
-    url = require_execution_environment(action, values)
+    target = load_profile(values)
+    options = {"target": target} if target else {}
+    system_id = target["system_id"] if target else SYSTEM_ID
+    url = require_execution_environment(action, values, **options)
     directory = approved_artifact_directory(artifact_dir, values)
     if action == "provision":
-        manifest = new_manifest(run_id, profile=profile)
+        manifest = new_manifest(run_id, profile=profile, **options)
         path = manifest_path(directory, manifest["run_id"])
         if passwords is None:
             names = ("patient A", "patient B", "doctor") + (("restricted doctor",) if profile == APPOINTMENT_PROFILE else ())
@@ -547,29 +568,32 @@ def execute(action, artifact_dir, run_id=None, *, profile=CLINICAL_PROFILE,
         expected_passwords = 4 if profile == APPOINTMENT_PROFILE else 3
         if len(passwords) != expected_passwords or any(not isinstance(value, str) or len(value) < 8 for value in passwords):
             raise IntegrationSafetyError("Synthetic passwords of at least 8 characters are required for every account")
-        save_manifest(path, manifest, create=True)
+        save_manifest(path, manifest, create=True, **options)
     else:
         if not run_id:
             raise IntegrationSafetyError("A run ID is required")
         path = manifest_path(directory, run_id)
-        manifest = load_manifest(path, directory)
+        manifest = load_manifest(path, directory, **options)
         if manifest.get("profile", CLINICAL_PROFILE) != profile:
             raise IntegrationSafetyError("Fixture profile and manifest differ")
         if action == "cleanup" and manifest["state"] == "cleaned":
             raise IntegrationSafetyError("Fixture is already marked cleaned")
-    engine = engine_factory(url, hide_parameters=True, connect_args={"connect_timeout": 5},
+    engine = engine_factory(url, hide_parameters=True,
+                            connect_args=connection_args(values) if target else {"connect_timeout": 5},
                             pool_size=1, max_overflow=0)
     try:
         if action == "provision":
             # Independent read-only snapshot before the write transaction.
-            require_empty_rows(read_only_snapshot(engine, url, TABLES, SYSTEM_ID))
+            require_empty_rows(read_only_snapshot(engine, url, TABLES, system_id, **options))
         with engine.connect() as connection:
             with connection.begin():
+                if action == "verify":
+                    connection.execute(text("SET TRANSACTION READ ONLY"))
+                    if target and connection.execute(text("SHOW transaction_read_only")).scalar_one() != "on":
+                        raise IntegrationSafetyError("Read-only verification could not be confirmed")
+                guard_connection(connection, url, **options)
                 if action != "verify":
                     lock_application_tables(connection)
-                else:
-                    connection.execute(text("SET TRANSACTION READ ONLY"))
-                guard_connection(connection, url)
                 if action == "provision":
                     if any(_all_counts(connection).values()):
                         raise IntegrationSafetyError("Application rows appeared before fixture insertion")
@@ -587,12 +611,12 @@ def execute(action, artifact_dir, run_id=None, *, profile=CLINICAL_PROFILE,
                             "manifest_state": manifest["state"], **snapshot}
         if action == "provision":
             manifest["state"] = "committed"
-            save_manifest(path, manifest)
+            save_manifest(path, manifest, **options)
             return {"run_id": manifest["run_id"], "profile": profile, "manifest": str(path),
                     "fixture_date": manifest["fixture_date"], "slot": manifest["slot"]}
-        require_empty_rows(read_only_snapshot(engine, url, TABLES, SYSTEM_ID))
+        require_empty_rows(read_only_snapshot(engine, url, TABLES, system_id, **options))
         manifest["state"] = "cleaned"
-        save_manifest(path, manifest)
+        save_manifest(path, manifest, **options)
         return {"run_id": manifest["run_id"], "state": "cleaned"}
     finally:
         engine.dispose()
