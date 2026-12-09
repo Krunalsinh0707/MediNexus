@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional
 import os
@@ -58,26 +59,13 @@ async def upload_cbc_report(
 
     try:
         file_path.write_bytes(content)
-        cbc_data = extract_cbc_from_file(str(file_path))
-        interpretation = interpret_cbc(cbc_data)
-    except Exception:
+        cbc_data = await run_in_threadpool(extract_cbc_from_file, str(file_path))
+        # OCR is unverified input. Do not assign a derived health score or
+        # index its unreviewed contents into the clinical vector store.
+        return {"cbc": cbc_data, "interpretation": None,
+                "validation_status": "NEEDS_REVIEW"}
+    finally:
         file_path.unlink(missing_ok=True)
-        raise
-    
-    # Auto-index extracted CBC document into ChromaDB vector store for RAG
-    try:
-        from src.clinical_chat.vector_store import vector_store
-        text_summary = f"Uploaded CBC Report '{file.filename}': Extracted Hematology Data: {json.dumps(cbc_data)} | Health Score: {interpretation.get('health_score')}/100 | Urgency: {interpretation.get('urgency')}"
-        vector_store.add_document_chunks(
-            user_id=current_user.user_id,
-            doc_id=safe_filename,
-            chunks=[text_summary],
-            metadata={"filename": safe_filename, "type": "cbc_report"}
-        )
-    except Exception as e:
-        logger.warning(f"[WARNING] Failed to index CBC upload in ChromaDB: {e}")
-
-    return {"cbc": cbc_data, "interpretation": interpretation}
 
 
 @router.post("/cbc/analyze")

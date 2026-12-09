@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from fastapi import UploadFile
 from starlette.datastructures import Headers
 
-from src.models import MedicalReport
+from src.models import MedicalReport, ReportExtraction
 from src.routers import medical_reports_router
 
 
@@ -54,7 +54,10 @@ def pdf_upload():
 def run_upload(tmp_path, monkeypatch, extracted):
     monkeypatch.setenv("HMS_UPLOAD_ROOT", str(tmp_path))
     monkeypatch.setattr(
-        medical_reports_router, "extract_parameters_from_pdf", lambda _path: extracted
+        medical_reports_router, "run_bounded_extraction", lambda _path: {
+            "status": "SUCCESS" if extracted else "UNREADABLE", "source": "PDF_TEXT",
+            "text": "Synthetic report", "parameters": extracted,
+        }
     )
     monkeypatch.setattr(
         medical_reports_router, "detect_department", lambda _data, _text: "general"
@@ -65,7 +68,7 @@ def run_upload(tmp_path, monkeypatch, extracted):
             file=pdf_upload(),
             report_title="Synthetic",
             db=db,
-            current_user=SimpleNamespace(user_id=12),
+            current_user=SimpleNamespace(user_id=12, role="patient"),
             _limiter=None,
         )
     )
@@ -81,6 +84,9 @@ def test_successful_extraction_uses_supported_ocr_extracted_status(tmp_path, mon
     assert report.file_path.startswith("reports/")
     assert not Path(report.file_path).is_absolute()
     assert response["report_id"] == 73
+    extraction = next(row for row in db.added if isinstance(row, ReportExtraction))
+    assert extraction.confidence_score is None
+    assert extraction.validation_status == "NEEDS_REVIEW"
 
 
 def test_failed_or_empty_extraction_stays_uploaded_for_manual_review(tmp_path, monkeypatch):

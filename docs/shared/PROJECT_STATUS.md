@@ -1,5 +1,7 @@
 # Project status dashboard
 
+QA-BATCH-03B (2026-12-09): Backend medical report OCR/download/PDF/review corrections and CBC temporary cleanup implemented on `feature/backend-report-workflow`. Synthetic OCR and source regressions plus one rollback-only native PostgreSQL case passed; independent approved disposable target returned zero rows. Frontend QA-BATCH-03A contract alignment and live browser/API checks remain pending. No application service or database change, schema migration, ML activation or RAG indexing.
+
 GIT-SYNC-001 (2026-12-09): A protected source-only development-branch candidate is prepared locally for owner review; no push has occurred. Codespaces is 31 commits ahead of remote main. SEC-001 uploads are present in the remote ancestor and absent from outgoing blobs/current tree; historical exposure remains unresolved. Windows QA-BATCH-03A work is not inspected and must be protected before merging the shared baseline.
 
 QA-BATCH-02 (2026-12-09): Emergency patient submission and staff queue are role separated; assigned ordinary doctors see only their requests. Status transitions are locked and audited, and direct appointment completion now requires encounter completion. Focused backend 94, frontend 124 source/8 response-loss and one scoped disposable PostgreSQL case passed; independent final verifier found 104 tables/1,081 columns/zero rows. Frontend build/lint passed. Live browser smoke remains pending.

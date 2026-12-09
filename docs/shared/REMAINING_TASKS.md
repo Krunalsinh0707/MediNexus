@@ -1,5 +1,7 @@
 # Remaining tasks
 
+QA-BATCH-03B (2026-12-09): Backend OCR, report response alignment, private original/PDF downloads, signed initial corrections and CBC temporary cleanup are implemented and source/native rollback-scope verified. Antigravity QA-BATCH-03A must align with the documented extraction/validation states, null CBC interpretation and new retrieval routes. Live browser/service behavior, OCR quality across diverse real-world scans, and a durable committed report fixture lifecycle remain unverified. SEC-001 historical upload cleanup and administrator credential rotation remain open; no ML inference or RAG activation is authorized.
+
 GIT-SYNC-001 (2026-12-09): Source-only Codespaces development-branch candidate prepared in a protected external copy; owner approval of exact commit, branch and SEC-001 findings required before a normal push. Windows QA-BATCH-03A worktree/history must be inspected and protected before it consumes the baseline. Historical SEC-001 public uploads, provenance/redistribution review and administrator credential rotation remain open.
 
 QA-BATCH-02 (2026-12-09): Source and scoped persisted workflow verification complete. Next: live browser smoke with synthetic accounts for patient submission, authorized queue/assignment/status, appointment confirm/reject, check-in, linked encounter and encounter-driven completion; check direct route rejection. BE-008 durable direct appointment idempotency, SEC-001 and administrator rotation remain separate open tasks.
