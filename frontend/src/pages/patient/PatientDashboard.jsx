@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDashboard } from '../../hooks/useDashboard';
-import { useLayout } from '../../App';
+import { useLayout } from '../../context/LayoutContext';
 import { getMyReports } from '../../services/medicalReportsService';
 import { getMyAppointments, getAllDoctors, getDepartments } from '../../services/hospitalService';
 import {

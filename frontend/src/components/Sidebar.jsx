@@ -34,7 +34,7 @@ const NavSection = ({ title, items, onClose }) => (
 
 const Sidebar = ({ onClose }) => {
   const { user, logout } = useAuth();
-  const role = user?.role || 'patient';
+  const role = (user?.role || '').toLowerCase();
   const isDoctor = role === 'doctor' || role === 'emergency_doctor';
   const isAdmin = role === 'admin' || role === 'hospital_admin' || role === 'department_admin';
   const isDepartmentAdmin = role === 'department_admin';
@@ -128,7 +128,15 @@ const Sidebar = ({ onClose }) => {
         title: 'QUICK ACCESS',
         items: [
           { path: '/patient/chat', name: 'Clinical consultation', icon: <MessageSquare size={18} /> },
+          { path: '/own-report', name: 'Upload & analyze report', icon: <FileText size={18} /> },
           { path: '/report-history', name: 'Report history', icon: <Clock size={18} /> },
+        ]
+      },
+      {
+        title: 'ACCOUNT',
+        items: [
+          { path: '/profile', name: 'Profile', icon: <User size={18} /> },
+          { path: '/settings', name: 'Settings', icon: <Settings size={18} /> },
         ]
       }
     ];
@@ -145,7 +153,7 @@ const Sidebar = ({ onClose }) => {
           <h2 className="text-sm font-bold text-slate-900 tracking-tight leading-tight">MediNexus</h2>
           <p className="text-[10px] font-medium text-slate-500 leading-tight">Clinical Intelligence</p>
         </div>
-        <button className="md:hidden ml-auto p-1.5 text-slate-400 hover:bg-slate-50 rounded-lg" onClick={onClose} aria-label="Close menu">
+        <button type="button" className="md:hidden ml-auto p-1.5 text-slate-400 hover:bg-slate-50 rounded-lg" onClick={onClose} aria-label="Close menu">
           <X size={18} />
         </button>
       </div>
@@ -194,9 +202,11 @@ const Sidebar = ({ onClose }) => {
               </div>
             </Link>
             <button 
+              type="button"
               onClick={logout} 
               className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors shrink-0"
               title="Sign Out"
+              aria-label="Sign out"
             >
               <LogOut size={16} />
             </button>

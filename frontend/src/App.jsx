@@ -1,7 +1,8 @@
-import React, { useState, createContext, useContext, lazy, Suspense } from 'react';
+import React, { useState, lazy, Suspense } from 'react';
 import { motion } from 'framer-motion';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LayoutContext } from './context/LayoutContext';
 import { AppointmentManagementProvider } from './context/AppointmentManagementContext';
 import { ClinicalChatOperationProvider } from './context/ClinicalChatOperationContext';
 import { NotificationProvider } from "./context/NotificationContext";
@@ -39,6 +40,7 @@ const DepartmentsPage = lazy(() => import('./pages/departments/DepartmentsPage')
 const OwnReportFlow = lazy(() => import('./pages/patient/OwnReportFlow'));
 const DoctorsPage = lazy(() => import('./pages/patient/DoctorsPage'));
 const AnalyticsPage = lazy(() => import('./pages/patient/AnalyticsPage'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
 const SettingsPage = lazy(() => import('./pages/patient/SettingsPage'));
 const PatientChatPage = lazy(() => import('./pages/patient/PatientChatPage'));
 const ClinicalChatConsole = lazy(() => import('./pages/doctor/ClinicalChatConsole'));
@@ -54,9 +56,6 @@ const BillingWorkspace = lazy(() => import('./pages/BillingWorkspace'));
 const InsuranceWorkspace = lazy(() => import('./pages/InsuranceWorkspace'));
 const InventoryWorkspace = lazy(() => import('./pages/InventoryWorkspace'));
 const WorkforceWorkspace = lazy(() => import('./pages/WorkforceWorkspace'));
-
-const LayoutContext = createContext();
-export const useLayout = () => useContext(LayoutContext);
 
 // ─── Portal Route Guards ─────────────────────────────────────────────────────
 
@@ -248,6 +247,7 @@ function App() {
               <Route path="/my-visits" element={<PatientProtectedRoute><DashboardLayout><MyVisits /></DashboardLayout></PatientProtectedRoute>} />
               <Route path="/doctors" element={<PatientProtectedRoute><DashboardLayout><DoctorsPage /></DashboardLayout></PatientProtectedRoute>} />
               <Route path="/analytics" element={<PatientProtectedRoute><DashboardLayout><AnalyticsPage /></DashboardLayout></PatientProtectedRoute>} />
+              <Route path="/clinical-telemetry" element={<PatientProtectedRoute><DashboardLayout><Dashboard /></DashboardLayout></PatientProtectedRoute>} />
               <Route path="/history" element={<Navigate to="/my-reports" replace />} />
               <Route path="/report-history" element={<Navigate to="/my-reports" replace />} />
               <Route path="/patient/chat" element={<PatientProtectedRoute><DashboardLayout><PatientChatPage /></DashboardLayout></PatientProtectedRoute>} />

@@ -1,16 +1,25 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { 
-  ShieldCheck, Search, Bell, Check, Clock, Calendar, 
-  FileText, UserCheck, X, Building
+import {
+  ShieldCheck, Search, Bell, Check, Calendar,
+  FileText, UserCheck, X, Building, Settings, User, Activity
 } from 'lucide-react';
 import api from '../../services/api';
+import { useDialogAccessibility } from '../appointments/modalFocusTrap';
 
 const QUICK_LINKS = [
   { label: 'My Appointments', path: '/appointments', icon: 'calendar' },
   { label: 'Medical Reports & Laboratory Tests', path: '/reports', icon: 'reports' },
+  { label: 'Upload & Analyze Report', path: '/own-report', icon: 'reports' },
+  { label: 'My Visit Summaries', path: '/my-visits', icon: 'reports' },
+  { label: 'My Billing', path: '/my-billing', icon: 'reports' },
+  { label: 'My Insurance', path: '/my-insurance', icon: 'reports' },
+  { label: 'Clinical Consultation', path: '/patient/chat', icon: 'chat' },
   { label: 'Find Doctors & Specialists', path: '/doctors', icon: 'doctors' },
   { label: 'Hospital Departments', path: '/departments', icon: 'departments' },
+  { label: 'Emergency Request', path: '/emergency', icon: 'emergency' },
+  { label: 'Profile & Medical Record', path: '/profile', icon: 'profile' },
+  { label: 'Portal Settings & Security', path: '/settings', icon: 'settings' },
 ];
 
 const PatientHeader = ({ user, onToggleSidebar }) => {
@@ -18,12 +27,22 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifError, setNotifError] = useState('');
+  const [markReadError, setMarkReadError] = useState('');
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const notifRef = useRef(null);
 
   // Search overlay state
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const searchDialogRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  useDialogAccessibility({
+    isOpen: searchOpen,
+    dialogRef: searchDialogRef,
+    initialFocusRef: searchInputRef,
+    onClose: () => setSearchOpen(false),
+  });
 
   // Fetch real notifications
   useEffect(() => {
@@ -76,12 +95,13 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
 
   const handleMarkAsRead = async (id, e) => {
     e.stopPropagation();
+    setMarkReadError('');
     try {
       await api.put(`/notifications/${id}/read`);
       setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
       setUnreadCount(prev => Math.max(0, prev - 1));
-    } catch (err) {
-      console.error(err);
+    } catch {
+      setMarkReadError('Unable to mark notification as read.');
     }
   };
 
@@ -107,6 +127,7 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
         {/* Left: Mobile hamburger & Platform Branding */}
         <div className="flex items-center gap-3">
           <button 
+            type="button"
             onClick={onToggleSidebar}
             className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-xl transition-colors"
             aria-label="Toggle navigation menu"
@@ -135,22 +156,26 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
         <div className="flex items-center gap-2 sm:gap-4">
           {/* Search Button */}
           <button
+            type="button"
             onClick={() => setSearchOpen(true)}
             className="p-2 sm:px-3 sm:py-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors flex items-center gap-2 text-xs font-medium"
             title="Search clinical portal"
-            aria-label="Search"
+            aria-label="Search portal destinations"
           >
             <Search size={18} />
-            <span className="hidden lg:inline text-slate-400">Search health records...</span>
+            <span className="hidden lg:inline text-slate-400">Search portal...</span>
           </button>
 
           {/* Notifications Bell Dropdown */}
           <div className="relative" ref={notifRef}>
             <button 
+              type="button"
               onClick={() => setShowNotifMenu(!showNotifMenu)}
               className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors relative"
               title="Notifications"
-              aria-label="Notifications"
+              aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+              aria-expanded={showNotifMenu}
+              aria-haspopup="true"
             >
               <Bell size={18} />
               {unreadCount > 0 && (
@@ -160,7 +185,7 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
 
             {/* Notification Popover Panel */}
             {showNotifMenu && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden z-50">
+              <div className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] bg-white rounded-2xl border border-slate-200 shadow-xl overflow-hidden z-50">
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-bold text-slate-900">Notifications</span>
@@ -170,8 +195,14 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] text-slate-400 font-medium">Real-time alerts</span>
+                  <span className="text-[10px] text-slate-400 font-medium">In-app alerts</span>
                 </div>
+
+                {markReadError && (
+                  <p role="alert" className="px-4 py-2 bg-rose-50 text-rose-700 text-[11px] font-semibold border-b border-rose-100">
+                    {markReadError}
+                  </p>
+                )}
 
                 <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
                   {notifError ? (
@@ -197,8 +228,10 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
                         </div>
                         {!n.is_read && (
                           <button
+                            type="button"
                             onClick={(e) => handleMarkAsRead(n.id, e)}
                             className="p-1 text-slate-400 hover:text-[#0D9488] rounded"
+                            aria-label={`Mark "${n.title}" as read`}
                             title="Mark as read"
                           >
                             <Check size={14} />
@@ -216,9 +249,20 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
             )}
           </div>
 
+          {/* Settings Link */}
+          <Link
+            to="/settings"
+            className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+            title="Portal settings"
+            aria-label="Portal settings"
+          >
+            <Settings size={18} />
+          </Link>
+
           {/* Patient Profile Chip */}
           <Link 
             to="/profile"
+            aria-label="View patient profile"
             className="flex items-center gap-2.5 pl-1.5 pr-2.5 sm:pr-3 py-1 bg-slate-50/80 hover:bg-slate-100/90 rounded-full border border-slate-200/80 transition-all hover:shadow-xs group"
           >
             <div className="w-8 h-8 rounded-full bg-[#E8F5F3] text-[#0D9488] border border-[#BDE5DF] flex items-center justify-center font-bold text-xs shrink-0 tracking-tight group-hover:scale-105 transition-transform">
@@ -226,7 +270,7 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
             </div>
             <div className="text-left hidden sm:block">
               <p className="text-xs font-bold text-slate-900 leading-tight">
-                {user?.full_name || 'Krunalsinh Mori'}
+                {user?.full_name || 'Patient'}
               </p>
               <p className="text-[10px] text-slate-400 font-medium capitalize leading-tight">
                 {user?.role || 'Patient'}
@@ -243,20 +287,28 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
           onClick={() => setSearchOpen(false)}
         >
           <div 
+            ref={searchDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick portal navigation"
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-xl w-full p-4 overflow-hidden"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
               <Search size={18} className="text-slate-400 shrink-0" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
+                aria-label="Search appointments, reports, doctors, or destinations"
                 placeholder="Search appointments, reports, doctors, or departments..."
                 className="w-full text-sm outline-none text-slate-800 placeholder:text-slate-400 font-medium"
                 autoFocus
               />
               <button 
+                type="button"
+                aria-label="Close quick search"
                 onClick={() => setSearchOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 rounded"
               >
@@ -264,7 +316,7 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
               </button>
             </div>
 
-            <div className="pt-3 space-y-1">
+            <div className="pt-3 space-y-1 max-h-72 overflow-y-auto">
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">Quick Navigation</p>
               {filteredQuickLinks.length === 0 ? (
                 <p className="px-3 py-4 text-xs text-slate-400">No matching destinations found.</p>
@@ -280,6 +332,9 @@ const PatientHeader = ({ user, onToggleSidebar }) => {
                     {item.icon === 'reports' && <FileText size={15} className="text-[#0D9488]" />}
                     {item.icon === 'doctors' && <UserCheck size={15} className="text-[#0D9488]" />}
                     {item.icon === 'departments' && <Building size={15} className="text-[#0D9488]" />}
+                    {item.icon === 'settings' && <Settings size={15} className="text-[#0D9488]" />}
+                    {item.icon === 'profile' && <User size={15} className="text-[#0D9488]" />}
+                    {(item.icon === 'chat' || item.icon === 'emergency') && <Activity size={15} className="text-[#0D9488]" />}
                     <span>{item.label}</span>
                   </button>
                 ))

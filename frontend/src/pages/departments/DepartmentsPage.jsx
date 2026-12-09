@@ -5,6 +5,7 @@ import {
   Wind, Droplets, Activity, Zap, AlertTriangle
 } from 'lucide-react';
 import { getDepartments } from '../../services/hospitalService';
+import { useAuth } from '../../context/AuthContext';
 import DepartmentDetailsModal from '../../components/DepartmentDetailsModal';
 
 // Specialty icon helper
@@ -23,6 +24,9 @@ const getDeptIcon = (code = '', name = '') => {
 const DepartmentsPage = () => {
   const navigate = useNavigate();
   const { deptSlug } = useParams();
+  const { user } = useAuth();
+  const role = (user?.role || '').toLowerCase();
+  const canBookAsPatient = !role || role === 'patient' || role === 'user';
 
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -95,13 +99,16 @@ const DepartmentsPage = () => {
             </p>
           </div>
 
-          <button
-            onClick={() => navigate('/appointments')}
-            className="px-4 py-2 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 self-start sm:self-center shrink-0"
-          >
-            <Calendar size={14} />
-            <span>Book Consultation</span>
-          </button>
+          {canBookAsPatient && (
+            <button
+              type="button"
+              onClick={() => navigate('/appointments')}
+              className="px-4 py-2 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 self-start sm:self-center shrink-0"
+            >
+              <Calendar size={14} />
+              <span>Book Consultation</span>
+            </button>
+          )}
         </div>
 
         {/* Search & Filter Bar */}
@@ -187,6 +194,7 @@ const DepartmentsPage = () => {
 
                 <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => openDetailsModal(dept)}
                     className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1"
                   >
@@ -194,14 +202,17 @@ const DepartmentsPage = () => {
                     <span>View Details</span>
                   </button>
 
-                  <button
-                    onClick={() => navigate('/appointments', { state: { departmentId: dept.id, departmentSlug: dept.slug } })}
-                    className="py-2 px-3 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1"
-                    title="Book consultation with this department"
-                  >
-                    <Calendar size={13} />
-                    <span>Book</span>
-                  </button>
+                  {canBookAsPatient && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/appointments', { state: { departmentId: dept.id, departmentSlug: dept.slug } })}
+                      className="py-2 px-3 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1"
+                      title="Book consultation with this department"
+                    >
+                      <Calendar size={13} />
+                      <span>Book</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

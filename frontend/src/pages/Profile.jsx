@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { 
   User, Mail, Phone, MapPin, Calendar, Heart, Shield, ShieldCheck,
@@ -14,6 +14,7 @@ import {
   deriveProfileSummary,
   formatPatientId
 } from './profileModel';
+import { useDialogAccessibility } from '../components/appointments/modalFocusTrap';
 
 const Profile = () => {
   const { user, logout, refreshUser, updateUser } = useAuth();
@@ -39,6 +40,17 @@ const Profile = () => {
   const [activityState, setActivityState] = useState({ available: false, items: [] });
   const [appointmentsOk, setAppointmentsOk] = useState(true);
   const [primaryDoctorInfo, setPrimaryDoctorInfo] = useState(null);
+  const discardDialogRef = useRef(null);
+
+  useDialogAccessibility({
+    isOpen: showDiscardModal,
+    dialogRef: discardDialogRef,
+    onClose: () => setShowDiscardModal(false),
+  });
+
+  const normalizedRole = (user?.role || '').toLowerCase();
+  const isPatient = !normalizedRole || normalizedRole === 'patient' || normalizedRole === 'user';
+  const isDoctor = normalizedRole === 'doctor' || normalizedRole === 'emergency_doctor';
 
   // Form Fields (empty until loaded from backend; never fabricate clinical data)
   const [formData, setFormData] = useState(() => buildInitialProfileForm());
@@ -64,41 +76,58 @@ const Profile = () => {
           setSavedDataSnapshot(initialForm);
         }
 
-        // 2. Fetch real stats (reports, appointments, analytics, activity)
+        // 2. Fetch real stats (patient clinical endpoints only for patient role)
         try {
-          const [reportsRes, appsRes, analyticsRes, actRes] = await Promise.allSettled([
-            api.get('/medical-reports/my'),
-            api.get('/appointments/my'),
-            api.get('/analytics/patient'),
-            api.get('/users/me/activity')
-          ]);
+          const loadedRole = (u?.role || '').toLowerCase();
+          const patientActor = !loadedRole || loadedRole === 'patient' || loadedRole === 'user';
 
-          const reportsOk = reportsRes.status === 'fulfilled';
-          const appsOk = appsRes.status === 'fulfilled';
-          const analyticsOk = analyticsRes.status === 'fulfilled';
-          const activityOk = actRes.status === 'fulfilled';
+          if (patientActor) {
+            const [reportsRes, appsRes, analyticsRes, actRes] = await Promise.allSettled([
+              api.get('/medical-reports/my'),
+              api.get('/appointments/my'),
+              api.get('/analytics/patient'),
+              api.get('/users/me/activity')
+            ]);
 
-          const derived = deriveProfileSummary({
-            reports: reportsOk ? reportsRes.value.data : [],
-            reportsOk,
-            appointments: appsOk ? appsRes.value.data : [],
-            appointmentsOk: appsOk,
-            analytics: analyticsOk ? analyticsRes.value.data : null,
-            analyticsOk,
-            activityLogs: activityOk ? actRes.value.data : [],
-            activityOk
-          });
+            const reportsOk = reportsRes.status === 'fulfilled';
+            const appsOk = appsRes.status === 'fulfilled';
+            const analyticsOk = analyticsRes.status === 'fulfilled';
+            const activityOk = actRes.status === 'fulfilled';
 
-          if (isMounted) {
-            setSummaryStats(derived.summaryStats);
-            setPrimaryDoctorInfo(derived.primaryDoctorInfo);
-            setActivityState(derived.activityState);
-            setAppointmentsOk(appsOk);
-            setPartialErrorMsg(
-              derived.partialError
-                ? 'Some secondary clinical summary sources could not be loaded. Unavailable fields are marked accordingly.'
-                : ''
+            const derived = deriveProfileSummary({
+              reports: reportsOk ? reportsRes.value.data : [],
+              reportsOk,
+              appointments: appsOk ? appsRes.value.data : [],
+              appointmentsOk: appsOk,
+              analytics: analyticsOk ? analyticsRes.value.data : null,
+              analyticsOk,
+              activityLogs: activityOk ? actRes.value.data : [],
+              activityOk
+            });
+
+            if (isMounted) {
+              setSummaryStats(derived.summaryStats);
+              setPrimaryDoctorInfo(derived.primaryDoctorInfo);
+              setActivityState(derived.activityState);
+              setAppointmentsOk(appsOk);
+              setPartialErrorMsg(
+                derived.partialError
+                  ? 'Some secondary clinical summary sources could not be loaded. Unavailable fields are marked accordingly.'
+                  : ''
+              );
+            }
+          } else {
+            const actRes = await api.get('/users/me/activity').then(
+              (r) => ({ ok: true, data: r.data }),
+              () => ({ ok: false, data: [] })
             );
+            if (isMounted) {
+              setActivityState({
+                available: actRes.ok,
+                items: actRes.ok && Array.isArray(actRes.data) ? actRes.data : []
+              });
+              setPartialErrorMsg(actRes.ok ? '' : 'Unable to load profile activity log.');
+            }
           }
         } catch (fetchErr) {
           console.error("Secondary profile data error:", fetchErr);
@@ -421,16 +450,16 @@ const Profile = () => {
               <div className="text-center sm:text-left space-y-1.5">
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#0F9D8A] bg-teal-50 border border-teal-200/60 px-2.5 py-0.5 rounded-md">
-                    Electronic Medical Record
+                    {isPatient ? 'Electronic Medical Record' : isDoctor ? 'Clinician Profile' : 'Administrator Profile'}
                   </span>
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
                     <UserCheck size={12} />
-                    Account Verified
+                    Active Account
                   </span>
                 </div>
 
                 <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-                  {formData.fullName || 'Patient Name'}
+                  {formData.fullName || (isPatient ? 'Patient' : isDoctor ? 'Clinician' : 'Administrator')}
                 </h1>
 
                 <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 text-xs text-slate-500 font-medium">
@@ -626,7 +655,7 @@ const Profile = () => {
                         type="text"
                         value={formData.fullName}
                         onChange={(e) => handleInputChange('fullName', e.target.value)}
-                        placeholder="e.g. Krunalsinh Mori"
+                        placeholder="Enter full legal name"
                         className={`w-full p-2.5 bg-slate-50 border ${fieldErrors.fullName ? 'border-rose-300 ring-1 ring-rose-200' : 'border-slate-200 focus:border-[#0F9D8A]'} rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:outline-none transition-all`}
                       />
                       {fieldErrors.fullName && (
@@ -1137,136 +1166,184 @@ const Profile = () => {
           {/* RIGHT 1 COLUMN: CARE TEAM, SUMMARY STATS, SECURITY, AND LOGS */}
           <div className="space-y-6">
 
-            {/* SECTION 18: HEALTH RECORD SUMMARY */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                  Health Record Summary
-                </h3>
-                <span className="text-[10px] font-bold text-slate-400">Portal Sync</span>
-              </div>
+            {isPatient ? (
+              <>
+                {/* SECTION 18: HEALTH RECORD SUMMARY */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                      Health Record Summary
+                    </h3>
+                    <span className="text-[10px] font-bold text-slate-400">Portal Sync</span>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <Link
-                  to="/reports"
-                  className="p-3 bg-slate-50 hover:bg-teal-50/60 border border-slate-200/80 hover:border-teal-200 rounded-xl transition-all group"
-                >
-                  <div className="flex items-center justify-between">
-                    <FileText size={16} className="text-[#0F9D8A] group-hover:scale-110 transition-transform" />
-                    <span className={`text-lg font-black ${summaryStats.reportsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
-                      {summaryStats.reportsCount ?? '---'}
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Link
+                      to="/reports"
+                      className="p-3 bg-slate-50 hover:bg-teal-50/60 border border-slate-200/80 hover:border-teal-200 rounded-xl transition-all group"
+                    >
+                      <div className="flex items-center justify-between">
+                        <FileText size={16} className="text-[#0F9D8A] group-hover:scale-110 transition-transform" />
+                        <span className={`text-lg font-black ${summaryStats.reportsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
+                          {summaryStats.reportsCount ?? '---'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-700 mt-1">Medical Reports</div>
+                      <div className="text-[10px] text-slate-400">
+                        {summaryStats.reportsCount === null ? 'Unavailable' : 'View lab results →'}
+                      </div>
+                    </Link>
+
+                    <Link
+                      to="/appointments"
+                      className="p-3 bg-slate-50 hover:bg-teal-50/60 border border-slate-200/80 hover:border-teal-200 rounded-xl transition-all group"
+                    >
+                      <div className="flex items-center justify-between">
+                        <Calendar size={16} className="text-sky-600 group-hover:scale-110 transition-transform" />
+                        <span className={`text-lg font-black ${summaryStats.appointmentsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
+                          {summaryStats.appointmentsCount ?? '---'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-700 mt-1">Appointments</div>
+                      <div className="text-[10px] text-slate-400">
+                        {summaryStats.appointmentsCount === null ? 'Unavailable' : 'Consultations →'}
+                      </div>
+                    </Link>
+
+                    <Link
+                      to="/analytics"
+                      className="p-3 bg-slate-50 hover:bg-teal-50/60 border border-slate-200/80 hover:border-teal-200 rounded-xl transition-all group"
+                    >
+                      <div className="flex items-center justify-between">
+                        <Sparkles size={16} className="text-purple-600 group-hover:scale-110 transition-transform" />
+                        <span className={`text-lg font-black ${summaryStats.aiAssessmentsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
+                          {summaryStats.aiAssessmentsCount ?? '---'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-700 mt-1">AI Assessments</div>
+                      <div className="text-[10px] text-slate-400">
+                        {summaryStats.aiAssessmentsCount === null ? 'Unavailable' : 'Risk profiles →'}
+                      </div>
+                    </Link>
+
+                    <Link
+                      to="/doctors"
+                      className="p-3 bg-slate-50 hover:bg-teal-50/60 border border-slate-200/80 hover:border-teal-200 rounded-xl transition-all group"
+                    >
+                      <div className="flex items-center justify-between">
+                        <Stethoscope size={16} className="text-indigo-600 group-hover:scale-110 transition-transform" />
+                        <span className={`text-lg font-black ${summaryStats.doctorsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
+                          {summaryStats.doctorsCount ?? '---'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-bold text-slate-700 mt-1">Care Doctors</div>
+                      <div className="text-[10px] text-slate-400">
+                        {summaryStats.doctorsCount === null ? 'Unavailable' : 'Directory →'}
+                      </div>
+                    </Link>
+                  </div>
+                </div>
+
+                {/* SECTION 9: MY CARE TEAM */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Stethoscope size={15} className="text-[#0F9D8A]" />
+                      <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                        My Care Team
+                      </h3>
+                    </div>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                      careTeamDisplay.status === 'assigned'
+                        ? 'text-emerald-700 bg-emerald-50'
+                        : 'text-slate-500 bg-slate-100'
+                    }`}>
+                      {careTeamDisplay.badgeText}
                     </span>
                   </div>
-                  <div className="text-[11px] font-bold text-slate-700 mt-1">Medical Reports</div>
-                  <div className="text-[10px] text-slate-400">
-                    {summaryStats.reportsCount === null ? 'Unavailable' : 'View lab results →'}
-                  </div>
-                </Link>
 
-                <Link
-                  to="/appointments"
-                  className="p-3 bg-slate-50 hover:bg-teal-50/60 border border-slate-200/80 hover:border-teal-200 rounded-xl transition-all group"
-                >
-                  <div className="flex items-center justify-between">
-                    <Calendar size={16} className="text-sky-600 group-hover:scale-110 transition-transform" />
-                    <span className={`text-lg font-black ${summaryStats.appointmentsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
-                      {summaryStats.appointmentsCount ?? '---'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-700 mt-1">Appointments</div>
-                  <div className="text-[10px] text-slate-400">
-                    {summaryStats.appointmentsCount === null ? 'Unavailable' : 'Consultations →'}
-                  </div>
-                </Link>
+                  <div className="p-3.5 bg-gradient-to-br from-teal-50/50 to-slate-50 border border-teal-100 rounded-xl space-y-2">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <h4 className={`text-xs font-bold ${careTeamDisplay.name ? 'text-slate-900' : 'text-slate-500'}`}>
+                          {careTeamDisplay.name || 'No primary doctor assigned'}
+                        </h4>
+                        <p className="text-[11px] font-semibold text-teal-800">
+                          {careTeamDisplay.roleLabel}
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          {careTeamDisplay.hospital}
+                        </p>
+                      </div>
+                      {careTeamDisplay.name && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 bg-white border border-teal-200 text-teal-800 rounded-md">
+                          Primary
+                        </span>
+                      )}
+                    </div>
 
-                <Link
-                  to="/analytics"
-                  className="p-3 bg-slate-50 hover:bg-teal-50/60 border border-slate-200/80 hover:border-teal-200 rounded-xl transition-all group"
-                >
-                  <div className="flex items-center justify-between">
-                    <Sparkles size={16} className="text-purple-600 group-hover:scale-110 transition-transform" />
-                    <span className={`text-lg font-black ${summaryStats.aiAssessmentsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
-                      {summaryStats.aiAssessmentsCount ?? '---'}
-                    </span>
+                    <div className="pt-2 flex items-center gap-2 border-t border-teal-100/60">
+                      <Link
+                        to="/doctors"
+                        className="flex-1 py-1.5 bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-900 text-[11px] font-bold rounded-lg text-center transition-colors"
+                      >
+                        View Doctor
+                      </Link>
+                      <Link
+                        to="/appointments"
+                        className="flex-1 py-1.5 bg-[#0F9D8A] hover:bg-teal-700 text-white text-[11px] font-bold rounded-lg text-center transition-colors shadow-2xs"
+                      >
+                        Appointments
+                      </Link>
+                    </div>
                   </div>
-                  <div className="text-[11px] font-bold text-slate-700 mt-1">AI Assessments</div>
-                  <div className="text-[10px] text-slate-400">
-                    {summaryStats.aiAssessmentsCount === null ? 'Unavailable' : 'Risk profiles →'}
-                  </div>
-                </Link>
-
-                <Link
-                  to="/doctors"
-                  className="p-3 bg-slate-50 hover:bg-teal-50/60 border border-slate-200/80 hover:border-teal-200 rounded-xl transition-all group"
-                >
-                  <div className="flex items-center justify-between">
-                    <Stethoscope size={16} className="text-indigo-600 group-hover:scale-110 transition-transform" />
-                    <span className={`text-lg font-black ${summaryStats.doctorsCount === null ? 'text-slate-400' : 'text-slate-900'}`}>
-                      {summaryStats.doctorsCount ?? '---'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-bold text-slate-700 mt-1">Care Doctors</div>
-                  <div className="text-[10px] text-slate-400">
-                    {summaryStats.doctorsCount === null ? 'Unavailable' : 'Directory →'}
-                  </div>
-                </Link>
-              </div>
-            </div>
-
-            {/* SECTION 9: MY CARE TEAM */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <Stethoscope size={15} className="text-[#0F9D8A]" />
+                </div>
+              </>
+            ) : (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                   <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                    My Care Team
+                    Workspace Navigation
                   </h3>
+                  <span className="text-[10px] font-bold text-slate-400 capitalize">
+                    {normalizedRole.replaceAll('_', ' ')}
+                  </span>
                 </div>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                  careTeamDisplay.status === 'assigned'
-                    ? 'text-emerald-700 bg-emerald-50'
-                    : 'text-slate-500 bg-slate-100'
-                }`}>
-                  {careTeamDisplay.badgeText}
-                </span>
-              </div>
-
-              <div className="p-3.5 bg-gradient-to-br from-teal-50/50 to-slate-50 border border-teal-100 rounded-xl space-y-2">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h4 className={`text-xs font-bold ${careTeamDisplay.name ? 'text-slate-900' : 'text-slate-500'}`}>
-                      {careTeamDisplay.name || 'No primary doctor assigned'}
-                    </h4>
-                    <p className="text-[11px] font-semibold text-teal-800">
-                      {careTeamDisplay.roleLabel}
-                    </p>
-                    <p className="text-[10px] text-slate-400">
-                      {careTeamDisplay.hospital}
-                    </p>
-                  </div>
-                  {careTeamDisplay.name && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 bg-white border border-teal-200 text-teal-800 rounded-md">
-                      Primary
-                    </span>
+                <div className="grid grid-cols-1 gap-2 text-xs font-bold">
+                  {isDoctor ? (
+                    <>
+                      <Link to="/doctor/dashboard" className="p-3 rounded-xl bg-slate-50 hover:bg-teal-50 border border-slate-200 text-slate-800 flex items-center justify-between">
+                        <span>Clinical Overview</span>
+                        <ArrowRight size={14} className="text-[#0F9D8A]" />
+                      </Link>
+                      <Link to="/doctor/appointments" className="p-3 rounded-xl bg-slate-50 hover:bg-teal-50 border border-slate-200 text-slate-800 flex items-center justify-between">
+                        <span>Consultations & Triage</span>
+                        <ArrowRight size={14} className="text-[#0F9D8A]" />
+                      </Link>
+                      <Link to="/doctor/reports" className="p-3 rounded-xl bg-slate-50 hover:bg-teal-50 border border-slate-200 text-slate-800 flex items-center justify-between">
+                        <span>Clinical Review Queue</span>
+                        <ArrowRight size={14} className="text-[#0F9D8A]" />
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link to="/admin/dashboard" className="p-3 rounded-xl bg-slate-50 hover:bg-teal-50 border border-slate-200 text-slate-800 flex items-center justify-between">
+                        <span>Hospital Overview</span>
+                        <ArrowRight size={14} className="text-[#0F9D8A]" />
+                      </Link>
+                      <Link to="/workforce" className="p-3 rounded-xl bg-slate-50 hover:bg-teal-50 border border-slate-200 text-slate-800 flex items-center justify-between">
+                        <span>Staff & Workforce</span>
+                        <ArrowRight size={14} className="text-[#0F9D8A]" />
+                      </Link>
+                    </>
                   )}
-                </div>
-
-                <div className="pt-2 flex items-center gap-2 border-t border-teal-100/60">
-                  <Link
-                    to="/doctors"
-                    className="flex-1 py-1.5 bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-900 text-[11px] font-bold rounded-lg text-center transition-colors"
-                  >
-                    View Doctor
-                  </Link>
-                  <Link
-                    to="/appointments"
-                    className="flex-1 py-1.5 bg-[#0F9D8A] hover:bg-teal-700 text-white text-[11px] font-bold rounded-lg text-center transition-colors shadow-2xs"
-                  >
-                    Appointments
+                  <Link to="/settings" className="p-3 rounded-xl bg-slate-50 hover:bg-teal-50 border border-slate-200 text-slate-800 flex items-center justify-between">
+                    <span>Portal Settings & Security</span>
+                    <ArrowRight size={14} className="text-[#0F9D8A]" />
                   </Link>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* SECTION 10: ACCOUNT & SECURITY */}
             <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3.5">
@@ -1278,22 +1355,22 @@ const Profile = () => {
                   </h3>
                 </div>
                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                  256-bit Encrypted
+                  Session Protected
                 </span>
               </div>
 
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
-                  <span className="text-slate-500 font-medium">Email Verification</span>
-                  <span className="font-bold text-emerald-700 flex items-center gap-1 text-[11px]">
-                    <CheckCircle2 size={12} /> Verified
+                <div className="flex items-center justify-between p-2 bg-slate-50 rounded-lg gap-2">
+                  <span className="text-slate-500 font-medium">Account Email</span>
+                  <span className="font-bold text-slate-700 text-[11px] truncate max-w-[170px]">
+                    {user?.email || 'Not recorded'}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between p-2 bg-slate-50 rounded-lg">
-                  <span className="text-slate-500 font-medium">Mobile Verification</span>
-                  <span className="font-bold text-emerald-700 flex items-center gap-1 text-[11px]">
-                    <CheckCircle2 size={12} /> SMS Verified
+                <div className="flex items-center justify-between p-2 bg-slate-50 rounded-lg gap-2">
+                  <span className="text-slate-500 font-medium">Contact Mobile</span>
+                  <span className="font-bold text-slate-700 text-[11px] truncate max-w-[170px]">
+                    {formData.mobileNo || 'Not recorded'}
                   </span>
                 </div>
 
@@ -1310,6 +1387,7 @@ const Profile = () => {
 
               <div className="pt-2 flex flex-col gap-2">
                 <button
+                  type="button"
                   onClick={() => navigate('/forgot-password')}
                   className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
@@ -1359,16 +1437,26 @@ const Profile = () => {
 
       {/* UNSAVED CHANGES CONFIRMATION MODAL */}
       {showDiscardModal && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 max-w-md w-full shadow-xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4"
+          onClick={() => setShowDiscardModal(false)}
+        >
+          <div
+            ref={discardDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="profile-discard-modal-title"
+            className="bg-white rounded-2xl border border-slate-200 p-6 max-w-md w-full shadow-xl space-y-4 animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
                 <AlertTriangle size={20} />
               </div>
               <div>
-                <h3 className="text-base font-black text-slate-900">Unsaved Changes</h3>
+                <h3 id="profile-discard-modal-title" className="text-base font-black text-slate-900">Unsaved Changes</h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  You have made changes to your patient profile that have not been saved yet. If you cancel, these modifications will be lost.
+                  You have made changes to your profile that have not been saved yet. If you cancel, these modifications will be lost.
                 </p>
               </div>
             </div>

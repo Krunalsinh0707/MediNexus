@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useState, useMemo } from "react";
-import { Routes, Route, NavLink, Navigate, useNavigate, useLocation } from "react-router-dom";
+import React, { useCallback, useEffect, useState, useMemo, useRef } from "react";
+import { Routes, Route, NavLink, Navigate, useNavigate, useLocation, Link } from "react-router-dom";
 import {
   Activity, Users, AlertTriangle, Settings, RefreshCw, Search,
   ChevronRight, X, FileText, CheckCircle, Clock, ShieldCheck,
   Database, Layout, Bell, LogOut, Terminal, Cpu, Download,
-  Filter, MoreVertical, Shield, BellRing, Calendar
+  Filter, MoreVertical, Shield, BellRing, Calendar, Menu
 } from "lucide-react";
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer
@@ -22,6 +22,7 @@ import {
   formatAuditLogsCsv,
   normalizeRiskLevel,
 } from "./admin/adminViewModel";
+import { useDialogAccessibility } from "../components/appointments/modalFocusTrap";
 import "./admin.css";
 
 function extractErrorMessage(err, fallback) {
@@ -45,14 +46,15 @@ const RiskBadge = ({ level }) => {
 };
 
 const PatientHistoryModal = ({ patient, onClose }) => {
-  useEffect(() => {
-    if (!patient) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [patient, onClose]);
+  const dialogRef = useRef(null);
+  const closeButtonRef = useRef(null);
+
+  useDialogAccessibility({
+    isOpen: Boolean(patient),
+    dialogRef,
+    initialFocusRef: closeButtonRef,
+    onClose,
+  });
 
   if (!patient) return null;
   const history = Array.isArray(patient.history) ? patient.history : [];
@@ -63,6 +65,7 @@ const PatientHistoryModal = ({ patient, onClose }) => {
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-patient-history-title"
@@ -82,6 +85,7 @@ const PatientHistoryModal = ({ patient, onClose }) => {
             </p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close patient history"
@@ -136,7 +140,7 @@ const PatientHistoryModal = ({ patient, onClose }) => {
   );
 };
 
-const AdminSidebar = ({ alertCount = null }) => {
+const AdminSidebar = ({ alertCount = null, mobileOpen = false, onClose = () => {} }) => {
   const { user, logout } = useAuth();
   const canManagePatients = ["admin", "hospital_admin"].includes((user?.role || "").toLowerCase());
 
@@ -173,14 +177,22 @@ const AdminSidebar = ({ alertCount = null }) => {
   ];
 
   return (
-    <aside className="admin-sidebar">
-      <div className="sidebar-header">
+    <aside className={`admin-sidebar ${mobileOpen ? "open" : ""}`}>
+      <div className="sidebar-header flex items-center justify-between gap-2">
         <div className="sidebar-logo">
           <div className="sidebar-logo-icon">
             <ShieldCheck size={20} />
           </div>
           <span className="sidebar-logo-text">Health Admin</span>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close navigation menu"
+          className="md:hidden p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+        >
+          <X size={18} />
+        </button>
       </div>
 
       <nav className="sidebar-nav custom-scrollbar" aria-label="Administrator navigation">
@@ -191,6 +203,7 @@ const AdminSidebar = ({ alertCount = null }) => {
               <NavLink
                 key={i}
                 to={item.path}
+                onClick={onClose}
                 end={item.path === "/admin"}
                 className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}
               >
@@ -209,19 +222,30 @@ const AdminSidebar = ({ alertCount = null }) => {
 
       <div className="sidebar-footer">
         <div className="admin-user-profile">
-          <div className="admin-avatar">
-            {user?.full_name?.charAt(0) || "A"}
-          </div>
-          <div className="admin-user-info flex-1 overflow-hidden">
-            <p className="truncate font-bold text-slate-800">{user?.full_name || "Administrator"}</p>
-            <span className="truncate text-slate-400 text-[11px]">{user?.email || "Account active"}</span>
-          </div>
+          <Link to="/profile" onClick={onClose} className="flex items-center gap-3 flex-1 min-w-0 hover:opacity-80 transition-opacity">
+            <div className="admin-avatar shrink-0">
+              {user?.full_name?.charAt(0) || "A"}
+            </div>
+            <div className="admin-user-info flex-1 overflow-hidden">
+              <p className="truncate font-bold text-slate-800">{user?.full_name || "Administrator"}</p>
+              <span className="truncate text-slate-400 text-[11px] block">{user?.email || "Account active"}</span>
+            </div>
+          </Link>
+          <Link
+            to="/settings"
+            onClick={onClose}
+            aria-label="Account settings"
+            title="Account Settings"
+            className="p-1.5 text-slate-400 hover:text-teal-600 transition-colors"
+          >
+            <Settings size={15} />
+          </Link>
           <button
             type="button"
             onClick={logout}
             aria-label="Sign out"
             title="Sign Out"
-            className="p-1.5 hover:text-rose-500 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-rose-500 transition-colors"
           >
             <LogOut size={16} />
           </button>
@@ -956,6 +980,7 @@ const AdminPage = () => {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [inspectedPatient, setInspectedPatient] = useState(null);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const { showNotification } = useNotification();
   const { user } = useAuth();
   const canManagePatients = ["admin", "hospital_admin"].includes((user?.role || "").toLowerCase());
@@ -1005,16 +1030,36 @@ const AdminPage = () => {
 
   return (
     <div className="admin-layout">
-      <AdminSidebar alertCount={summaryCounts.ready ? summaryCounts.activeAlerts : null} />
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 md:hidden"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      )}
+      <AdminSidebar
+        alertCount={summaryCounts.ready ? summaryCounts.activeAlerts : null}
+        mobileOpen={mobileSidebarOpen}
+        onClose={() => setMobileSidebarOpen(false)}
+      />
 
       <main className="admin-main">
         <header className="command-bar">
-          <div className="command-title">
-            <h1>{pageTitle}</h1>
-            <p>MediNexus Administration Console</p>
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen((open) => !open)}
+              aria-label="Toggle administrator navigation"
+              className="md:hidden p-2 text-slate-600 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+            >
+              <Menu size={20} />
+            </button>
+            <div className="command-title min-w-0">
+              <h1 className="truncate">{pageTitle}</h1>
+              <p className="truncate">MediNexus Administration Console</p>
+            </div>
           </div>
 
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-4 shrink-0">
             <button
               type="button"
               onClick={() => navigate("/admin/alerts")}
