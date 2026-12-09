@@ -30,7 +30,7 @@ def test_single_new_head_descends_from_actual_encounter_head():
     from alembic.script import ScriptDirectory
     module = migration_module()
     script = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
-    assert script.get_heads() == ["b9c0d1e2f3a4"]
+    assert script.get_heads() == ["d3e4f5a6b7c8"]
     assert script.get_revision("b9c0d1e2f3a4").down_revision == module.revision
     assert module.revision == "a8b9c0d1e2f3"
     assert module.down_revision == "f6a7b8c9d0e1"

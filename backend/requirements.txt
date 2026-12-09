@@ -35,6 +35,7 @@ seaborn
 
 # PDF & Document Processing
 pdfplumber
+pypdfium2>=5.15,<6
 pytesseract
 Pillow
 reportlab

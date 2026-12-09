@@ -133,7 +133,8 @@ class ReportExtraction(Base):
     ocr_raw_text = Column(Text, nullable=True)
     extracted_json = Column(JSON, nullable=True)
     validation_status = Column(Enum('VALID', 'NEEDS_REVIEW', 'FAILED', name='extraction_validation_status_enum'), default='VALID')
-    confidence_score = Column(Float, default=1.0)
+    # No evaluated OCR confidence is available; an absent score stays NULL.
+    confidence_score = Column(Float, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     report = relationship("MedicalReport", back_populates="extractions")

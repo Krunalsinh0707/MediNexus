@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Request
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from typing import List, Optional
@@ -7,14 +9,17 @@ import json
 import logging
 from pathlib import Path
 from datetime import datetime
+import stat
+from urllib.parse import quote
 
 from src.database import get_db
-from src.models import MedicalReport, ReportExtraction, AIAnalysis, DoctorReview, Doctor, Department, User, Notification, ReportReviewRequest, AuditLog
+from src.models import MedicalReport, ReportExtraction, AIAnalysis, DoctorReview, Doctor, Department, User, Notification, ReportReviewRequest, AuditLog, MedicalReviewRevision
 from src.auth import get_current_user
 from src.patient_access import require_clinical_history
 from src.clinical_write_access import active_clinician, require_report_creation, require_report_review
 from src.medical_review_service import append_review_revision, latest_revision, read_review_revisions, review_projection
-from src.pdf_service import extract_parameters_from_pdf
+from src.report_extraction import DocumentLimitError, run_bounded_extraction, extraction_record, extraction_status
+from src.report_pdf_export import generate_medical_report_pdf
 from src.ml.department_detector import detect_department
 from src.security.rate_limiter import rate_limit
 from src.security.file_security import (
@@ -31,6 +36,95 @@ router = APIRouter(prefix="/medical-reports", tags=["Digital Medical Reports"])
 def _report_upload_directory() -> Path:
     default_root = Path(__file__).resolve().parents[2] / "uploads"
     return Path(os.getenv("HMS_UPLOAD_ROOT", default_root)).resolve() / "reports"
+
+
+PRIVATE_HEADERS = {"Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache",
+                   "X-Content-Type-Options": "nosniff"}
+
+
+def _extraction_fields(ext):
+    status, source = extraction_status(ext)
+    return {"extraction_status": status, "extraction_source": source,
+            "validation_status": ext.validation_status if ext else None,
+            "extracted_parameters": ext.extracted_json if ext and ext.extracted_json else {}}
+
+
+def _review_fields(db, report):
+    review = db.query(DoctorReview).filter(DoctorReview.report_id == report.id).first()
+    return review_projection(review, latest_revision(db, report.id) if review else None)
+
+
+def _review_request_fields(db, report):
+    request = db.query(ReportReviewRequest).filter(
+        ReportReviewRequest.report_id == report.id,
+        ReportReviewRequest.patient_id == report.patient_id,
+    ).order_by(ReportReviewRequest.created_at.desc()).first()
+    if request is None:
+        return None
+    doctor = db.query(Doctor).filter(Doctor.id == request.doctor_id).first()
+    doctor_user = db.query(User).filter(User.id == doctor.user_id).first() if doctor else None
+    return {"id": request.id, "status": request.status, "doctor_id": request.doctor_id,
+            "doctor_name": f"Dr. {doctor_user.full_name}" if doctor_user else "Physician",
+            "notes": request.notes,
+            "created_at": request.created_at.strftime("%Y-%m-%d %H:%M") if request.created_at else "",
+            "completed_at": request.completed_at.strftime("%Y-%m-%d %H:%M") if request.completed_at else ""}
+
+
+def _authorized_report(db, current_user, report_id):
+    report = db.get(MedicalReport, report_id)
+    if report is None:
+        raise HTTPException(404, "Medical report not found")
+    if current_user.role in {"patient", "user"}:
+        require_clinical_history(db, current_user, report.patient_id)
+    else:
+        doctor = active_clinician(db, current_user)
+        try:
+            require_clinical_history(db, current_user, report.patient_id)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            assignment = db.query(ReportReviewRequest.id).filter(
+                ReportReviewRequest.report_id == report.id,
+                ReportReviewRequest.patient_id == report.patient_id,
+                ReportReviewRequest.doctor_id == doctor.id,
+                ReportReviewRequest.status.in_(("PENDING", "IN_REVIEW")),
+            ).first()
+            if assignment is None:
+                signed_review = db.query(DoctorReview.id).filter(
+                    DoctorReview.report_id == report.id,
+                    DoctorReview.doctor_id == doctor.id,
+                ).first()
+                if signed_review is None:
+                    raise
+    return report
+
+
+def _stored_report_file(report):
+    """Allow only portable report keys below the configured private upload root."""
+    key = report.file_path
+    if not key or "\\" in key:
+        raise HTTPException(404, "Original document unavailable")
+    parts = Path(key).parts
+    if len(parts) != 2 or parts[0] != "reports" or parts[1] in {".", ".."}:
+        raise HTTPException(404, "Original document unavailable")
+    root = _report_upload_directory()
+    candidate = root / parts[1]
+    try:
+        resolved = candidate.resolve(strict=True)
+        if resolved.parent != root or candidate.is_symlink():
+            raise HTTPException(404, "Original document unavailable")
+        metadata = candidate.stat()
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 10 * 1024 * 1024:
+            raise HTTPException(404, "Original document unavailable")
+    except (OSError, RuntimeError):
+        raise HTTPException(404, "Original document unavailable") from None
+    return candidate
+
+
+def _private_document(data: bytes, media_type: str, filename: str) -> Response:
+    safe_name = sanitize_original_filename(filename)
+    headers = {**PRIVATE_HEADERS, "Content-Disposition": f"attachment; filename*=UTF-8''{quote(safe_name)}"}
+    return Response(data, media_type=media_type, headers=headers)
 
 class HospitalReportCreate(BaseModel):
     patient_id: int
@@ -62,6 +156,8 @@ class RequestReportReviewModel(BaseModel):
 
 @router.get("/my")
 def get_my_reports(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    if current_user.role not in {"patient", "user"}:
+        raise HTTPException(403, "Patient account required")
     reports = db.query(MedicalReport).filter(MedicalReport.patient_id == current_user.user_id).order_by(MedicalReport.created_at.desc()).all()
     result = []
     for r in reports:
@@ -73,26 +169,9 @@ def get_my_reports(db: Session = Depends(get_db), current_user=Depends(get_curre
         review = db.query(DoctorReview).filter(DoctorReview.report_id == r.id).first()
         ext = db.query(ReportExtraction).filter(ReportExtraction.report_id == r.id).first()
 
-        review_req = db.query(ReportReviewRequest).filter(
-            ReportReviewRequest.report_id == r.id
-        ).order_by(ReportReviewRequest.created_at.desc()).first()
-
-        review_request_info = None
-        if review_req:
-            req_doc = db.query(Doctor).filter(Doctor.id == review_req.doctor_id).first()
-            req_doc_user = db.query(User).filter(User.id == req_doc.user_id).first() if req_doc else None
-            review_request_info = {
-                "id": review_req.id,
-                "status": review_req.status,
-                "doctor_id": review_req.doctor_id,
-                "doctor_name": f"Dr. {req_doc_user.full_name}" if req_doc_user else "Physician",
-                "notes": review_req.notes,
-                "created_at": review_req.created_at.strftime("%Y-%m-%d %H:%M") if review_req.created_at else "",
-                "completed_at": review_req.completed_at.strftime("%Y-%m-%d %H:%M") if review_req.completed_at else ""
-            }
-
         result.append({
             "id": r.id,
+            "report_id": r.id,
             "report_source": r.report_source,
             "report_title": r.report_title,
             "report_type": r.report_type,
@@ -103,7 +182,7 @@ def get_my_reports(db: Session = Depends(get_db), current_user=Depends(get_curre
             "doctor_name": doc_user.full_name if doc_user else "Hospital Medical Staff",
             "status": r.status,
             "original_filename": r.original_filename,
-            "extracted_parameters": ext.extracted_json if ext and ext.extracted_json else {},
+            **_extraction_fields(ext),
             "ai_analysis": {
                 "prediction": ai.prediction,
                 "probability": ai.probability,
@@ -112,7 +191,7 @@ def get_my_reports(db: Session = Depends(get_db), current_user=Depends(get_curre
                 "explanation": ai.explanation
             } if ai else None,
             "doctor_review": review_projection(review, latest_revision(db, r.id) if review else None),
-            "review_request": review_request_info
+            "review_request": _review_request_fields(db, r)
         })
     return result
 
@@ -124,6 +203,8 @@ async def upload_existing_report(
     current_user = Depends(get_current_user),
     _limiter: None = Depends(rate_limit(max_requests=10, window_seconds=60, prefix="report_upload"))
 ):
+    if current_user.role not in {"patient", "user"}:
+        raise HTTPException(403, "Patient account required")
     # Validate uploaded file for MIME type, magic bytes, and size limit
     content = await validate_uploaded_file(file, max_size_bytes=10 * 1024 * 1024)
     safe_filename = sanitize_filename(file.filename, prefix=f"user_{current_user.user_id}_")
@@ -142,7 +223,18 @@ async def upload_existing_report(
         logger.error("Unable to store validated report upload: %s", exc)
         raise HTTPException(status_code=500, detail="Unable to store uploaded report") from exc
 
-    title = (report_title or file.filename or "Uploaded Report").strip()[:150]
+    try:
+        result = await run_in_threadpool(run_bounded_extraction, file_path)
+    except DocumentLimitError as exc:
+        file_path.unlink(missing_ok=True)
+        raise HTTPException(413, str(exc)) from None
+    except Exception:
+        file_path.unlink(missing_ok=True)
+        raise
+
+    extracted_data = result["parameters"]
+    raw_text = result["text"]
+    title = (report_title or clean_original_filename or "Uploaded Report").strip()[:150]
 
     # Create Medical Report record
     new_report = MedicalReport(
@@ -159,24 +251,12 @@ async def upload_existing_report(
     try:
         db.flush()
 
-        # OCR failures preserve the validated upload and route it for manual review.
-        extracted_data = {}
-        raw_text = ""
-        try:
-            if safe_filename.lower().endswith(".pdf"):
-                extracted_data = extract_parameters_from_pdf(str(file_path))
-                raw_text = json.dumps(extracted_data)
-            else:
-                raw_text = "Image report upload"
-        except Exception as exc:
-            logger.warning("[OCR] Extraction warning: %s", exc)
-
         extraction = ReportExtraction(
             report_id=new_report.id,
-            ocr_raw_text=raw_text,
+            ocr_raw_text=extraction_record(result["status"], result["source"], raw_text),
             extracted_json=extracted_data,
-            validation_status="VALID" if extracted_data else "NEEDS_REVIEW",
-            confidence_score=0.92 if extracted_data else 0.50
+            validation_status="NEEDS_REVIEW" if result["status"] in {"SUCCESS", "PARTIAL"} else "FAILED",
+            confidence_score=None,
         )
         db.add(extraction)
 
@@ -201,9 +281,12 @@ async def upload_existing_report(
         raise
 
     return {
-        "message": "Report uploaded and extracted successfully",
+        "message": "Report uploaded; extracted information requires clinical review",
         "report_id": new_report.id,
-        "extracted_parameters": extracted_data
+        "extracted_parameters": extracted_data,
+        "extraction_status": result["status"],
+        "extraction_source": result["source"],
+        "validation_status": extraction.validation_status,
     }
 
 @router.post("/hospital")
@@ -286,14 +369,21 @@ def get_reports_pending_review(db: Session = Depends(get_db), current_user=Depen
         ai = db.query(AIAnalysis).filter(AIAnalysis.report_id == r.id).first()
         result.append({
             "id": r.id,
+            "report_id": r.id,
+            "report_source": r.report_source,
             "patient_id": r.patient_id,
             "patient_name": patient.full_name if patient else "Patient",
             "patient_email": patient.email if patient else "",
             "report_title": r.report_title,
             "report_type": r.report_type,
+            "report_date": r.report_date.strftime("%Y-%m-%d") if r.report_date else (r.created_at.strftime("%Y-%m-%d") if r.created_at else ""),
             "created_at": r.created_at.strftime("%Y-%m-%d %H:%M"),
             "status": r.status,
+            "original_filename": r.original_filename,
+            **_extraction_fields(ext),
             "extracted_json": ext.extracted_json if ext else {},
+            "doctor_review": _review_fields(db, r),
+            "review_request": _review_request_fields(db, r),
             "ai_analysis": {
                 "model_name": ai.model_name,
                 "prediction": ai.prediction,
@@ -321,16 +411,17 @@ def get_patient_reports_for_doctor(patient_id: int, db: Session = Depends(get_db
 
         result.append({
             "id": r.id,
+            "report_id": r.id,
             "report_source": r.report_source,
             "report_title": r.report_title,
             "report_type": r.report_type,
-            "report_date": r.report_date.strftime("%Y-%m-%d") if r.report_date else "",
+            "report_date": r.report_date.strftime("%Y-%m-%d") if r.report_date else (r.created_at.strftime("%Y-%m-%d") if r.created_at else ""),
             "created_at": r.created_at.strftime("%Y-%m-%d %H:%M") if r.created_at else "",
             "department_name": dept.name if dept else "General",
             "doctor_name": doc_user.full_name if doc_user else "Hospital Medical Staff",
             "status": r.status,
             "original_filename": r.original_filename,
-            "extracted_parameters": ext.extracted_json if ext and ext.extracted_json else {},
+            **_extraction_fields(ext),
             "ai_analysis": {
                 "model_name": ai.model_name,
                 "prediction": ai.prediction,
@@ -340,8 +431,48 @@ def get_patient_reports_for_doctor(patient_id: int, db: Session = Depends(get_db
                 "explanation": ai.explanation
             } if ai else None,
             "doctor_review": review_projection(review, latest_revision(db, r.id) if review else None),
+            "review_request": _review_request_fields(db, r),
         })
     return result
+
+
+@router.get("/{report_id}/file")
+def download_original_report(report_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    report = _authorized_report(db, current_user, report_id)
+    path = _stored_report_file(report)
+    descriptor = None
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        metadata = os.fstat(descriptor)
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 10 * 1024 * 1024:
+            raise HTTPException(404, "Original document unavailable")
+        data = os.read(descriptor, metadata.st_size + 1)
+    except OSError:
+        raise HTTPException(404, "Original document unavailable") from None
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+    types = {".pdf": (b"%PDF-", "application/pdf"),
+             ".png": (b"\x89PNG\r\n\x1a\n", "image/png"),
+             ".jpg": (b"\xff\xd8\xff", "image/jpeg"),
+             ".jpeg": (b"\xff\xd8\xff", "image/jpeg")}
+    suffix = path.suffix.lower()
+    if suffix not in types or not data.startswith(types[suffix][0]) or len(data) != metadata.st_size:
+        raise HTTPException(404, "Original document unavailable")
+    filename = report.original_filename or f"medical-report-{report.id}{suffix}"
+    if Path(filename).suffix.lower() != suffix and not (suffix == ".jpg" and Path(filename).suffix.lower() == ".jpeg"):
+        filename = f"medical-report-{report.id}{suffix}"
+    return _private_document(data, types[suffix][1], filename)
+
+
+@router.get("/{report_id}/pdf")
+def export_medical_report_pdf(report_id: int, db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    report = _authorized_report(db, current_user, report_id)
+    ext = db.query(ReportExtraction).filter(ReportExtraction.report_id == report.id).first()
+    patient = db.get(User, report.patient_id)
+    pdf = generate_medical_report_pdf(report, _extraction_fields(ext), _review_fields(db, report),
+                                      patient.full_name if patient else None)
+    return _private_document(pdf, "application/pdf", f"medical-report-{report.id}.pdf")
 
 
 @router.get("/{report_id}/review/revisions")
@@ -403,11 +534,32 @@ def review_report(report_id: int, review_data: DoctorReviewCreate, db: Session =
     db.add(AuditLog(user_id=current_user.user_id, action="medical_report_reviewed",
                     details={"report_id": report_id, "patient_id": report.patient_id, "doctor_id": doctor.id}))
     try:
+        if review_data.corrected_parameters:
+            try:
+                correction_json = json.dumps(review_data.corrected_parameters, allow_nan=False)
+            except (TypeError, ValueError):
+                raise HTTPException(422, "Corrected parameters must be finite JSON values") from None
+            if len(correction_json) > 16_384:
+                raise HTTPException(422, "Corrected parameters exceed the review limit")
+            # The immutable original signature has no correction column. Record
+            # the initial corrections as its first signed append-only revision.
+            db.flush()
+            db.add(MedicalReviewRevision(
+                report_id=report_id, original_review_id=new_review.id,
+                revision_number=2, previous_revision_id=None,
+                author_user_id=current_user.user_id, author_doctor_id=doctor.id,
+                review_status=review_data.review_status,
+                clinical_notes=review_data.clinical_notes,
+                final_assessment=review_data.final_assessment,
+                corrected_parameters=review_data.corrected_parameters,
+                amendment_reason="Initial clinician corrections at signing",
+            ))
         db.commit()
     except Exception:
         db.rollback()
         raise
-    return {"message": "Doctor review finalized successfully"}
+    return {"message": "Doctor review finalized successfully",
+            "revision_number": 2 if review_data.corrected_parameters else 1}
 
 
 @router.post("/{report_id}/request-review")

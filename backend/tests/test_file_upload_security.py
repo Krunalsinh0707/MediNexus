@@ -97,7 +97,9 @@ def test_report_upload_removes_file_and_rolls_back_when_database_commit_fails(
     tmp_path, monkeypatch
 ):
     monkeypatch.setenv("HMS_UPLOAD_ROOT", str(tmp_path))
-    monkeypatch.setattr(medical_reports_router, "extract_parameters_from_pdf", lambda path: {})
+    monkeypatch.setattr(medical_reports_router, "run_bounded_extraction", lambda path: {
+        "status": "UNREADABLE", "source": "NONE", "text": "", "parameters": {},
+    })
     monkeypatch.setattr(medical_reports_router, "detect_department", lambda data, text: "general")
     db = FailingCommitSession()
     candidate = upload("report.pdf", "".join([]).encode() + b"%PDF-1.7\nsynthetic", "application/pdf")
@@ -108,7 +110,7 @@ def test_report_upload_removes_file_and_rolls_back_when_database_commit_fails(
                 file=candidate,
                 report_title="Synthetic",
                 db=db,
-                current_user=SimpleNamespace(user_id=7),
+                current_user=SimpleNamespace(user_id=7, role="patient"),
                 _limiter=None,
             )
         )
