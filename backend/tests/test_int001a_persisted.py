@@ -22,6 +22,7 @@ from disposable_lab_harness import (require_target, read_only_snapshot,
                                     verify_operation_objects, verify_required_objects,
                                     verify_schema_layout)
 from integration_harness import IntegrationSafetyError
+from linux_persisted_guard import persisted_target, persisted_system_id, persisted_connect_args
 from src.schema_registry import current_metadata
 from src.models import Appointment, AuditLog, Department, Doctor, Notification, User
 from src.encounter_models import Encounter
@@ -33,7 +34,6 @@ from src.routers import appointments_router as routes
 
 pytestmark = pytest.mark.skipif(os.environ.get("HMS_INT001A_PERSISTED") != "1",
                                 reason="INT-001A persisted writes require explicit opt-in")
-SYSTEM_ID = "7713911594975124980"
 TABLES = tuple(current_metadata().tables)
 
 
@@ -43,7 +43,7 @@ def _checked(engine, *, read_only=False):
     try:
         if read_only:
             conn.execute(text("SET TRANSACTION READ ONLY"))
-        verify_identity(conn, engine.url, SYSTEM_ID)
+        verify_identity(conn, engine.url, persisted_system_id(target := persisted_target()), target=target)
         verify_schema_layout(conn, current_metadata())
         verify_required_objects(conn)
         verify_operation_objects(conn)
@@ -170,9 +170,10 @@ def _move(lab, appointment_id, slot, *, day=None, other=False):
 @pytest.fixture
 def lab():
     url = require_target()
-    engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5},
+    target = persisted_target()
+    engine = create_engine(url, hide_parameters=True, connect_args=persisted_connect_args(target),
                            pool_size=5, max_overflow=0)
-    require_empty_rows(read_only_snapshot(engine, url, TABLES, SYSTEM_ID))
+    require_empty_rows(read_only_snapshot(engine, url, TABLES, persisted_system_id(target), target=target))
     base = 1_500_000_000 + uuid4().int % 200_000_000
     patient, other, clinician, department, doctor = (base + i for i in range(5))
     marker = uuid4().hex
@@ -214,9 +215,9 @@ def lab():
         finally:
             conn.close()
             engine.dispose()
-        check = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5})
+        check = create_engine(url, hide_parameters=True, connect_args=persisted_connect_args(target))
         try:
-            require_empty_rows(read_only_snapshot(check, url, TABLES, SYSTEM_ID))
+            require_empty_rows(read_only_snapshot(check, url, TABLES, persisted_system_id(target), target=target))
         finally:
             check.dispose()
 

@@ -1,5 +1,1335 @@
 # Test and verification register
 
+## GIT-SYNC-001 — 2026-12-09
+
+- Read-only `git ls-remote --heads origin` twice: only `main` at `7f6eca7fa3c9a2fbe33143b0f66181dfb188edbe`. Codespaces `main` at `bb51bbde91911a3a83cf6fce513d052bfe2dcffb`, 31 commits ahead. Four SEC-001 upload paths are in the remote ancestor; outgoing objects contain no `backend/uploads/` paths. Windows Git history and worktree were not inspected.
+- Protected external checkpoint captured Git metadata plus 98 extant changed/untracked files and two deletions before Git candidate preparation. Current source and 31-commit outgoing blob scan: zero private key blocks, cloud access keys, GitHub tokens or credential-bearing database URLs; assignment-pattern matches classified as placeholders/runtime references. No current upload, dump, credential file or ML model artifact in the candidate inventory. Pattern scan is bounded and cannot prove absence of all possible secrets.
+- Isolated candidate staged-diff `git diff --cached --check HEAD`: exit 0; `python backend/scripts/check_tracked_uploads.py`: exit 0. Original worktree `git diff --check`: exit 0; original index remains empty. No database, application service, remote mutation or push.
+
+## QA-BATCH-02 — 2026-12-09
+
+- Approved disposable container was initially stopped; started only `medinexus-disposable-cloud-db`. Independent installed test-role verifier before and after: exit 0, revision `d3e4f5a6b7c8`, 104 tables, 1,081 columns, zero application rows. `backend/tests/test_qa_batch_02_persisted.py`: 1 passed (4.36 s), synthetic ownership/queue/assignment/forward transitions, committed results, injected late failure rollback, scoped cleanup. Application DB and services untouched.
+- Backend source: `test_qa_batch_02.py` 6 passed; `test_appointment_rules_phase4d.py` 5; `test_appointment_scheduling.py` 32; `test_be002_direct_appointments.py` 24; `test_encounter_rules.py` 21; `test_encounter_schema.py` 6. Total 94 passed. The initial combined sandbox selection stalled after 44 dots and timed out at 120 s; isolated `test_be002_direct_appointments.py` stalled after its first case in sandbox at 30 s, but all 24 passed in 0.94 s under bounded escalated execution. No failed assertion in the isolated suite.
+- Frontend `node --test --experimental-test-isolation=none` for emergency workflow, doctor patient view model and patient appointment management: 22 passed; all `src/**/*.test.js`: 124 passed; `test_tools/qa010a2_response_loss.test.js`: 8 passed. Targeted ESLint passed with `react-refresh/only-export-components` disabled only for the existing `App.jsx` exported `useLayout` pattern; unmodified rule reports that pre-existing `App.jsx:59` lint error. `npm run build` passed (3,156 modules; chunk-size advisory). Python compile and `git diff --check` passed. Live browser smoke not run.
+
+## QA-BATCH-01A — 2026-12-09
+
+- Target: approved `medinexus-disposable-cloud-db`, `127.0.0.1:25432/medinexus_lab_disposable_test`, PostgreSQL 18.7, system ID `7716479205329244196`. Protected profile hash and Docker ID/binding checked before starting only the existing disposable container. Independent installed test-role verifier before and after: revision `d3e4f5a6b7c8`, 104 application tables, 1,081 columns, zero application rows, exit 0. Each of five test fixtures independently checked empty baseline and scoped cleanup; final all-table zero-row verification passed. Application container and port 15432 were untouched.
+- Persisted command: isolated protected-path runner `python /tmp/qa01a_runner.py test` with explicit `HMS_QA_BATCH_01A_PERSISTED=1`, approved test role/passfile and no application URL — **5 passed, 15 warnings, exit 0**. Tests cover OTP verify/reset/expiry/replay/account binding, two independent concurrent reset connections (exactly one success), password/OTP rollback on injected late failure, doctor insert rollback and committed success, clinician resolution rollback and committed success. No real data, external effects, migrations or historical replay.
+- Backend focused command: `SECRET_KEY=<synthetic> PYTHONPATH=backend PYTHON_DOTENV_DISABLED=1 backend/.venv/bin/python -B -m pytest -q backend/tests/test_qa_batch_01.py backend/tests/test_rate_limiter.py backend/tests/test_admin_reports_json.py backend/tests/test_phase1_foundation.py::test_empty_admin_audit_log_does_not_create_events backend/tests/test_clinical_workflow_phase2d.py backend/tests/test_identity_auth_phase4c.py backend/tests/test_auth_signing_key_config.py` — **55 passed, 15 warnings, exit 0**. Relevant appointment/chat source selection (`test_chat_idempotency.py`, `test_appointment_rules_phase4d.py`, `test_appointment_scheduling.py`, `test_be002_direct_appointments.py`, `test_clinical_workflow_phase2d.py`) — **103 passed, 9 warnings, exit 0** under bounded execution. The previous sandbox stall was the `test_chat_idempotency.py::test_keyed_creation_and_reconciliation_headers` TestClient case; it passed outside the sandbox. A synthetic FakeDB assumption about clinician route commits was corrected; no product rollback defect remained.
+- Frontend command: `node --test --experimental-test-isolation=none $(find src -type f -name "*.test.js" | sort) test_tools/qa010a2_response_loss.test.js` — **127 passed, exit 0**. Appointment response-loss suite — **20 passed, exit 0** outside the sandbox; its child-process case had failed with sandbox `spawnSync ... EPERM`. Targeted ESLint on nine changed files: exit 0. `npm run build`: exit 0, 3,154 modules; existing >500 kB chunk advisory only. `git diff --check` and Python compile: exit 0.
+- Warnings: the 15 backend focused/persisted warnings are six Pydantic v2 `Field(example=...)` deprecations and nine class-based `Config` deprecations. Appointment/chat selection reported nine of the same class-based `Config` warnings. These are unrelated schema modernization work, not test failures. Browser E2E, SMTP delivery and runtime proxy behavior remain NOT_VERIFIED.
+
+
+## QA-BATCH-01 — 2026-12-09
+
+- Focused command: `SECRET_KEY=<synthetic test key> PYTHONPATH=backend PYTHON_DOTENV_DISABLED=1 backend/.venv/bin/python -B -m pytest -q --tb=line --disable-warnings backend/tests/test_qa_batch_01.py backend/tests/test_rate_limiter.py backend/tests/test_admin_reports_json.py backend/tests/test_phase1_foundation.py::test_empty_admin_audit_log_does_not_create_events backend/tests/test_clinical_workflow_phase2d.py backend/tests/test_identity_auth_phase4c.py backend/tests/test_auth_signing_key_config.py` — **53 passed, 15 warnings, exit 0**. Synthetic SQLite tests cover reset expiry/replay/account and code binding/one commit, doctor disclosure and rollback; mocked tests cover rate headers, admin counts/actors/unavailable metrics and clinician write rollback/commit boundary. The PostgreSQL row-lock race remains NOT_VERIFIED.
+- A broader legacy selection stalled after initial cases and was interrupted. `test_clinical_chat.py` was not run: its fixture requires a bound DB. Neither selection is counted as a pass.
+- `python -B -m compileall -q` on changed backend source: exit 0. `git diff --check`: exit 0. Application DB and disposable DB were not contacted. No migrations, fixtures, services, staging, commit or push. Previously completed CLOUD-005/006 suites were not repeated.
+
+
+## SYNC-001B — unified frontend source integration (2026-12-08)
+
+**UNIFIED_SOURCE_VERIFIED at source/test/build level.** Existing `main` HEAD
+`bb51bbde91911a3a83cf6fce513d052bfe2dcffb` and all inherited CLOUD-005/006
+backend/database work preserved. Archive
+`/home/codespace/medinexus-transfer/MediNexus-frontend-sync-001.zip` size
+**20,327,787 bytes**, SHA-256
+`58937707e10bfd60c4bc43bb834ff0cb4b3c5401f547dbda7a9ee4dc6cb4eaad`.
+ZIP integrity (`testzip`) passed. Exact manifest: 249 entries, 248 allowlisted source
+files, source Windows HEAD `122a0f00fa81d6baa2df4190771241e3310bb82c`.
+All per-file sizes/SHA-256 and dependency manifest hashes matched. No duplicate or
+Unicode/case-normalized path collision, traversal, symlink, special/encrypted entry,
+Git metadata, runtime uploads, credential/env file or clinical record path.
+A separate archive text scan found zero private-key, AWS/GitHub/OpenAI token,
+password-bearing PostgreSQL URL or bearer-JWT signatures.
+34 static project assets have valid image/SVG signatures; two inherited `.png`
+files contain JPEG bytes and are byte-identical to target. Verified and extracted
+under 0700 `/tmp/medinexus-sync001b-sj6nur67` outside Git. Archive includes 38
+substantive changes and 6 new paths versus recorded source HEAD; `source_head` is
+provenance, not a claim that every archive byte was committed in that HEAD.
+
+Target comparison: **80 byte-identical, 124 line-ending-only, 38 substantive**
+(including `FRONTEND_HANDOFF.md`), **6 added**. Target-only files were exactly the
+two explicitly approved legacy deletions; target frontend had no preexisting Git
+changes or untracked source files. After reference checks, integrated the 37
+substantive frontend changes and 6 additions with LF, preserved all 124
+line-ending-only target files, deleted only `Login.jsx` and
+`mockVitalsService.js`. Handoff archive adds exactly 22 lines ahead of existing
+target entries; reconciled without replacing those entries. Verified 0700 protected,
+source-only backup of 40 affected target files before sync, then added the one
+narrow client correction for **41 backed-up files** total, each SHA-256 checked.
+No environment file, backend implementation/harness, shared security record or
+push protection was overwritten.
+
+`frontend/package.json` and `package-lock.json` were identical; existing
+`node_modules` passed `npm ls --depth=0 --omit=optional`, so no dependency install
+was needed. `package.json` declares only Vite dev/build/lint and focused Node tests;
+`vite.config.js` uses React, Babel/React Compiler and Tailwind plugins.
+Exact final validation:
+
+- Direct Node execution of all 25 `frontend/src/**/*.test.js` files, one process
+  per file with each TAP summary counted: **112 passed, 0 failed/skipped/cancelled/todo**.
+- Direct Node execution of both `frontend/test_tools/*.test.js`: **28 passed,
+  0 failed/skipped/cancelled/todo**. Initial sandbox `node --test` file wrapper
+  obscured counts and the CLI subprocess test hit sandbox `EPERM`; native
+  child-process-permitted rerun passed without source change.
+- `frontend/node_modules/.bin/eslint` on 43 imported/reconciled JS/JSX files,
+  then on `dashboardService.js`: **exit 0**, no findings.
+- `npm run build`: **exit 0, 3,153 modules transformed** (one >500 kB chunk
+  warning). Final `dist` had 98 files, **zero** response-loss/test-tool,
+  protected path, passfile, disposable role or private-key markers.
+- `backend/.venv/bin/python -B backend/scripts/check_tracked_uploads.py`,
+  `git diff --check`, `git diff --cached --quiet`: **exit 0**. Tracked runtime
+  secret/upload files and frontend source `.env*` files: **zero**. Existing
+  `backend/.env.example` is a template, not a runtime secret.
+
+Static AST route audit enumerated 208 backend routes and all literal Axios calls
+in frontend service modules. It found one dormant `dashboardService.trainCustomML`
+client method using nonexistent `POST /ml/train-custom`, with no frontend caller.
+Backed it up and removed the dead method without inventing an endpoint. Final
+literal service-to-route match: **107/107**. Auth/password reset, patient registry,
+appointments, patient keyed chat/reconciliation, encounters/orders, reports,
+laboratory/radiology, pharmacy, administration and department service paths
+matched source routers. Backend CORS permits `Idempotency-Key`, exposes
+`Idempotency-Replayed` and `Retry-After`, and allows both loopback 5173 origins;
+frontend password-reset client now shares `api.defaults.baseURL`. These are static
+source/build checks, not live role, payload, external gateway or browser proof.
+BE-008 direct appointment durable operation identity remains unimplemented.
+
+Browser readiness: host Ubuntu 24.04 x86_64, Node 22 global WebSocket, current
+frontend dependencies, ~9.6 GiB available RAM and 14 GiB free workspace storage.
+No Chrome/Chromium/Edge executable on PATH; Ubuntu `chromium-browser` candidate
+is a Snap transitional package. Prefer one private Google Chrome for Testing
+Stable `linux64` ZIP from the official version/download JSON, unpacked outside
+Git, with a separate 0700 user data directory. Budget **1 GiB free storage** for
+ZIP, extraction and profile (planning allowance; actual download size not
+measured); check `chrome-linux64/deb.deps` and `ldd` before any separately
+authorized dependency installation. Controllers require frontend
+`http://localhost:5173`, backend `http://127.0.0.1:8000`, and CDP
+`http://127.0.0.1:9223`; one worker/tab, loopback binds and no public
+forwarding. Later browser task must preflight exact empty disposable DB,
+protected synthetic patient A/B, doctor/restricted doctor and clinical-chat
+fixtures, operator-provided signing/HMAC keys, timezone `Asia/Kolkata`, then run
+INT-001B.2B/2C, QA-010B and INT-002 flows with independent effects and scoped
+cleanup. No browser package installed or application service started here.
+Official references: https://github.com/GoogleChromeLabs/chrome-for-testing and
+https://developer.chrome.com/blog/remote-debugging-port .
+
+Next consolidated BE-008/FE-008 implementation: define keyed direct
+`cancel`/`reschedule` transaction contract and independent synthetic acceptance
+matrix first. Reuse BE-006 *patterns* (UUIDv4 key, actor/payload HMAC,
+transaction-scoped advisory lock, bounded in-progress response, versioned safe
+snapshot and authenticated reconciliation) but use a separate appointment
+operation model/migration: existing `clinical_chat_operations` allows only
+`conversation_create`/`patient_message` and has conversation-specific keys/FKs.
+One owner transaction must lock appointment, enforce ownership/status/slot,
+write notification/audit and operation response, then commit. Replays must
+reauthorize; mismatched key/payload and revoked access fail closed; unkeyed
+legacy behavior remains explicit. FE-008 should persist only opaque account-scoped
+operation identifiers/keys across refresh, reconcile by authenticated GET and
+never auto-repeat an uncertain direct mutation; keep conflicting controls
+blocked until authoritative resolution. Require separate schema authorization,
+then focused isolated, restricted persisted, response-loss browser and scoped
+zero-row verification. Do not treat a matching current appointment state as
+proof of a particular prior unkeyed request. SEC-001 and application administrator
+credential rotation remain open.
+
+
+## CLOUD-006 — Linux persisted appointment and patient-chat integration (2026-12-08)
+
+**INTEGRATION_VERIFIED for this defined disposable backend scope.** The exact approved
+PostgreSQL 18.7 profile/system ID 7716479205329244196 and restricted
+`medinexus_db002_test` role were used. New `tests/linux_persisted_guard.py`
+requires the frozen profile SHA-256, exact container/database/port/version/system ID,
+protected passfile, no Codespaces forwarding and existing target guard. Three
+persisted modules now pass Linux profile to connected identity/snapshot proof and
+pin their engine passfile. Windows default system ID/path remains unchanged; explicit
+per-suite opt-ins remain mandatory. No production application code changed.
+
+Focused isolated command: bubblewrap private UID-owned root, sanitized env and
+connection tripwire through `/tmp/cloud006_offline.py`, selecting
+`test_linux_persisted_guard.py`, `test_linux_disposable_harness.py`, and the three
+persisted modules with opt-ins off: **64 passed, 37 skipped, 0 failed, 0 deselected,
+9 existing Pydantic warnings, exit 0**. After the teardown correction this same
+selection again passed. AST checks for five affected Python modules, focused AST
+assertion on both QA-009C snapshot calls, and `git diff --check` passed.
+
+Immediate prewrite read-only admin/owner/test `db003_verify.py installed` and
+`/tmp/cloud005f2_postflight.py` all exited 0: exact profile/physical+connected ID,
+head `d3e4f5a6b7c8`, 104 tables/1081 columns, zero rows, restricted privileges,
+helper/catalog/clinical guards, no competing sessions/prepared transactions/waiting
+locks, unchanged stopped application database and absent 25432 forwarding.
+
+Authorized appointment-profile fixture lifecycle used
+`/tmp/cloud006_fixture_run.py` with protected profile/test passfile/artifact/upload
+paths. `provision` exited 0 for run
+`a8b9eb35-7f36-4c72-a3bc-f8c85071cbc5`; separate read-only `verify` exited 0,
+manifest committed, 4 users, 2 doctors, 1 department, 7 appointments and 1 linked
+encounter, no unrelated rows. Scoped `cleanup` exited 0; separate `verify` exited 0,
+manifest cleaned and **0 rows in all 104 tables**. No broad DELETE/TRUNCATE/DROP.
+
+Initial opt-in persisted command through `/tmp/cloud006_persisted_run.py` selected
+`test_int001a_persisted.py`, `test_qa009_persisted.py`, `test_qa009c_persisted.py`
+with restricted passfile, synthetic signing/HMAC keys and `-x`. Result: **22 passed,
+1 teardown error, 0 skipped/deselected, 9 warnings, exit 1, 436.90s**. The 22
+passing test bodies comprise 17 appointment cases, 4 QA-009 chat cases and the
+first QA-009C case. The QA-009C fixture local `target` was overwritten by an
+appointment date; after its scoped row deletion committed, teardown's final
+read-only snapshot passed that date to `persisted_system_id`, raising TypeError.
+This was a harness teardown defect, not a clinical assertion failure. Immediate
+independent all-role installed verifiers and postflight all exited 0 with zero rows.
+No failed mutation was automatically retried.
+
+The QA-009C fixture now keeps `linux_target` distinct from the appointment date
+for both pre/post snapshots and explicit passfile engines. Focused offline and AST
+validation passed; a fresh independent all-role installed/zero-row/isolation preflight
+again exited 0. Under explicit resume authorization:
+
+| Selection | Result |
+|---|---|
+| Corrected `test_keyed_initial_creation_replays_committed_snapshot` once | **1 passed, 0 failed/skipped/deselected**, 9 warnings, exit 0, 18.04s; teardown zero-row proof passed |
+| Remaining QA-009C module, explicitly deselecting that completed case | **15 passed, 0 failed/skipped, 1 deselected**, 9 warnings, exit 0, 299.50s |
+
+**37 distinct persisted cases passed after correction**: 17 appointment, 4 QA-009
+chat, 16 QA-009C keyed chat. The corrected first QA-009C case was run once after
+fix; completed appointment/QA-009 cases were not repeated. Appointment coverage
+includes booking/availability, cancel/reschedule ownership and status, slot conflict,
+linked encounter denial, precommit rollback, concurrent serialization, notification
+and audit effects, and simulated lost acknowledgment. Chat coverage includes persisted
+messages/actions, booking/rejection/rollback/audit, keyed replay/mismatch/actor scope,
+real advisory waits and concurrency, operation reconciliation, HMAC/config fail-closed,
+operation constraint rollback/retry and patient-safe committed snapshots. These are
+backend/TestClient plus PostgreSQL observations, not live browser or genuine network
+interruption. Direct appointment BE-008 durable idempotency remains unimplemented.
+
+Final independent admin/owner/test installed verifiers each exited 0: revision
+`d3e4f5a6b7c8`, **104 application tables, 1,081 columns, zero application rows**.
+Read-only physical/postflight check: 105 sequences, 3 clinical functions, 4 clinical
+triggers, intact helper, no other client/prepared transaction/waiting lock,
+application container snapshot unchanged/stopped, exact loopback binding and no
+Codespaces port forwarding. The fixture cleaned-state verifier again found 0 rows
+across all 104 tables. Git index empty; no commit or push. Push protections remain.
+
+### Browser integration prerequisites and submission-critical backend work
+
+Next separately authorized browser batch: recheck exact installed empty target and
+resource floor; provision protected synthetic patient A/B, doctor and restricted
+doctor appointment fixture plus clinical-chat synthetic accounts; start only one
+FastAPI worker at `127.0.0.1:8000` with exact test-role DB URL/passfile, dotenv and
+seeding disabled, protected synthetic signing/HMAC keys, hospital timezone
+`Asia/Kolkata`; start Vite at `127.0.0.1:5173` with private API origin; use one
+private browser tab/CDP at `127.0.0.1:9223` for INT-001B.2B/2C, QA-010B,
+INT-002 preparation, appointment response-loss and patient-chat reconciliation.
+Run patient/doctor/admin role and ownership smoke checks. Verify effects through
+read-only restricted/admin checks after each group; stop services, scoped cleanup,
+all-role zero-row closure. Current host has ~9.6 GiB available and Node/npm plus
+Vite dependencies present; no Chrome/Chromium/Edge executable was found on PATH.
+Browser/CDP runtime and frontend contracts/focus trapping remain unverified. No
+browser-facing service or fixture was started for this preparation.
+
+Next backend batch: BE-008 direct cancel/reschedule durable operation identity/replay
+and reconciliation, followed by synthetic auth/resource-denial matrix (QA-001),
+encounter/consultation and signed-order to laboratory/radiology result chain
+(INT-002/QA-002/QA-003), clinician chat/report reader checks, then deployment/demo
+preflight. Appointment and patient-chat persisted paths above are implemented and
+verified for this scope; broader doctor/report/department/browser functionality is
+source-implemented but lacks integrated proof. Pharmacy dispensing stays disabled;
+LIS ranges and PACS remain unavailable. SEC-001, application administrator rotation,
+backup/restore/deployment proof and browser tests remain release blockers.
+
+
+## CLOUD-005F.2/G — successful S and independent installed proof (2026-12-08)
+
+**S_VERIFIED_READY_FOR_INTEGRATION**. One newly authorized S attempt only. Immediate
+`source /tmp/cloud005_launcher.sh; cloud005_run verify /tmp/cloud005e_preflight.py after`
+returned exit 0: exact protected profile/physical and connected system ID, admin/owner/test
+helper-only state and privileges, zero public relations, exclusive sessions, no conflict,
+9,080 MiB available, 13.29 GiB disk free, application container unchanged/stopped,
+and Codespaces port 25432 unforwarded. No second offline review cycle.
+
+`cloud005_run schema backend/scripts/bootstrap_fresh_db.py --confirm-empty`
+returned **exit 0**: `Fresh schema created and stamped at Alembic head d3e4f5a6b7c8.`
+This was the single F.2 S attempt, separate from the earlier rolled-back attempt.
+The owner transaction included schema, guards, privileges and Alembic stamp.
+
+Independent fresh read-only connections, exact commands and results:
+
+```bash
+cloud005_run verify backend/scripts/db003_verify.py installed medinexus_db002_admin
+cloud005_run verify backend/scripts/db003_verify.py installed medinexus_db002_owner
+cloud005_run verify backend/scripts/db003_verify.py installed medinexus_db002_test
+```
+
+Each exited **0**, state `installed`, revision `d3e4f5a6b7c8`, **104 application
+tables, 1,081 columns, zero application rows**. The mandatory verifier uses current
+frozen schema/head expectations and checks complete object inventory, native constraint
+and index definitions, enum labels/types, appointment/clinical guards, internal FK
+triggers, column defaults and generated/identity properties, 105 sequence structures
+and attachments, helper definition/ACL, owner/test privileges including column ACLs and
+marker protection, permanent relations/RLS flags, and all-table zero data rows. No
+verifier weakening or compatibility override.
+
+`cloud005_run verify /tmp/cloud005f2_postflight.py` exited **0**. Independent
+read-only physical/connected identity and inventory: 104 tables, 1,081 columns,
+105 sequences, three clinical functions, four clinical triggers. It confirmed no
+unrelated client session, prepared transaction or waiting lock; application database
+snapshot unchanged/stopped, exact disposable network, loopback profile and absent
+Codespaces forwarding. No fixture provisioning, persisted test, helper reinstall,
+migration replay, application DB operation, container restart, staging, commit or push.
+Git index remains empty; inherited tracked/untracked changes and push blocks retained.
+
+### Proposed CLOUD-006 consolidated integration batch — not yet executed
+
+1. Adapt `test_int001a_persisted.py`, `test_qa009_persisted.py` and
+   `test_qa009c_persisted.py` from Windows system ID 7713911594975124980 to
+   explicit approved Linux profile/system ID 7716479205329244196 with fail-closed
+   exact role/endpoint/protected-path checks. Preserve existing Windows path.
+2. Run focused isolated harness tests and recheck target/role/installed empty baseline.
+   Prepare private synthetic fixture inputs, protected artifact/upload directories,
+   and separate per-phase authorization for `linux_disposable_fixture.py`
+   `provision`, `verify`, `cleanup` (same run ID); verify manifest and scoped cleanup.
+3. Under restricted test role, execute persisted appointment (`test_int001a_persisted.py`)
+   and patient chatbot transaction/reconciliation (`test_qa009_persisted.py`,
+   `test_qa009c_persisted.py`) selections in one guarded batch. Keep synthetic-only
+   records and independent read-only before/after counts; stop on failure, do not
+   rerun mutations automatically.
+4. Establish browser integration prerequisites (approved frontend ownership, API/CDP,
+   available memory, synthetic appointment fixture, focus/response-loss cases). Run
+   browser tests only with separate authorization. Finish any fixture's scoped cleanup,
+   verify all 104 tables have zero rows and rerun independent installed verifiers.
+
+CLOUD-006 needs separate authorization for fixture/persisted mutations. SEC-001 and
+application administrator credential rotation remain open; no application runtime was
+started here.
+
+
+## CLOUD-005F.1 — narrow catalog-char correction (2026-12-08)
+
+**READY_FOR_S_REAUTHORIZATION**. Corrected only
+`scripts/linux_schema_behavior.py` SEQUENCES attachment expression from
+`a.attname||':'||d.deptype` to `a.attname||':'||d.deptype::text`.
+Added `test_sequence_dependency_catalog_char_is_cast_before_concatenation`
+in `tests/test_linux_schema_behavior.py`, asserting explicit serialization and
+preservation of the serial/identity dependency filter. Adjacent concatenations
+in linux_schema_catalog.py use namespace/name fields and opcdefault::text;
+no adjacent uncast internal-char operands found. No verifier checks weakened.
+
+Exact focused test invocation (existing connection-tripwire runner, same isolated
+environment and selection documented in D.3):
+
+```bash
+bwrap --unshare-user --tmpfs / --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /home /home --bind /workspaces/MediNexus-latest /workspaces/MediNexus-latest --bind /tmp/cloud005d3-review /review --dir /tmp --proc /proc --dev /dev --chdir /workspaces/MediNexus-latest -- /usr/bin/python3 /review/run.py focused
+```
+
+**313 passed, seven deselected, zero failures/errors/skips/warnings, exit 0,
+10.88s**. Selection: Linux behavior/catalog/bootstrap tests, excluding the seven
+SQLite transaction cases. No complete regression-suite or persisted-test rerun.
+AST validation used `ast.parse(Path(name).read_text())` for the two edited Python
+modules; passed. `git diff --check` and `git diff --cached --quiet` passed.
+
+Native read-only command through the unchanged isolated launcher:
+
+```bash
+source /tmp/cloud005_launcher.sh
+cloud005_run verify /tmp/cloud005f1_readonly.py
+```
+
+Exit **0**. Script loads protected approved settings, checks exact target,
+forces a read-only transaction, verifies independent maintenance/actor identity
+and exclusive sessions, and executes the actual corrected `SEQUENCES` object
+without string substitution. It returns **zero rows**, as required by the
+helper-only database. Native tagged-value SELECT also passed:
+
+```sql
+SELECT 'public.probe.id:'::text || d.deptype::text
+FROM (VALUES ('a'::"char"),('i'::"char")) AS d(deptype)
+ORDER BY d.deptype::text
+```
+
+Results: public.probe.id:a / public.probe.id:i. This validates native operator
+resolution and tag serialization; installed sequence attachments remain unproven
+until a separately authorized successful S transaction.
+
+The same invocation independently reran existing helper-only checks for admin,
+owner and test: all passed. Physical/connected ID 7716479205329244196,
+PostgreSQL 180007 and postmaster start 2026-12-08 17:21:48.101532+00:00 match.
+Helper owner/body/fixed search path/exact ACL/inventory and restricted invocation
+passed; zero public relations, hence no application tables/columns/marker/data.
+No conflicting sessions/prepared transactions/waiting locks. Application selected
+container snapshot unchanged/stopped; loopback binding and 25432 forwarding
+absence retained. Final memory headroom 9121 MiB; free disk 13.30 GiB.
+
+No current blocker to requesting S reauthorization. Next command, **not run**:
+
+```bash
+cloud005_run schema backend/scripts/bootstrap_fresh_db.py --confirm-empty
+```
+
+Do not automatically retry. Prior S failure/rollback evidence remains recorded.
+No database mutations, H reinstall, migrations/fixtures, container operations,
+application DB changes, forwarding, credential exposure, staging, commit or push.
+Inherited changes/push protections preserved. SEC-001 and administrator rotation
+remain open. Git has 11 modified tracked files/six untracked source files, index
+empty; only the two existing untracked Python files and coordination/runbook
+records changed in this task.
+
+
+## CLOUD-005F/G — schema attempt and read-only investigation (2026-12-08)
+
+**BLOCKED. S rolled back; H remains verified.** User authorized one S transaction
+and subsequent independent installed verification; no fixture/integration writes.
+
+Commands through the existing isolated launcher, native permissions:
+
+```bash
+source /tmp/cloud005_launcher.sh
+cloud005_run verify /tmp/cloud005e_preflight.py after
+cloud005_run schema backend/scripts/bootstrap_fresh_db.py --confirm-empty
+# Failure handling only; no retry:
+cloud005_run verify /tmp/cloud005fg_inspect.py
+cloud005_run verify /tmp/cloud005fg_query_probe.py
+```
+
+Immediate read-only preflight exited 0: admin/owner/test helper-only states,
+profile hash/protected paths/infrastructure, physical/connected ID
+7716479205329244196, PostgreSQL 180007, owner permissions, exact helper definition/
+ACL/inventory, same postmaster 2026-12-08 17:21:48.101532+00:00, no conflicting
+sessions/prepared transactions/waiting locks, no forwarding and unchanged stopped
+application container all passed. Available memory 9499 MiB, disk 13.30 GiB.
+
+**S invoked exactly once, exit 1**, fixed CLI message:
+`Linux initialization stopped; independently inspect state before retrying.`
+No retry, repair, schema reset, historical migration replay or helper removal.
+Independent inspection exited 0, from fresh forced-read-only connections:
+
+| Persisted observation | Result |
+|---|---|
+| Public relations | 0 |
+| Application tables / columns | 0 / 0 (expected installed 104 / 1081) |
+| Alembic marker / revision | absent / none (expected d3e4f5a6b7c8) |
+| Application data rows | 0; no application tables exist |
+| Admin / owner / test helper-only verification | all pass, original H preserved |
+| Target identity/postmaster | unchanged, no conflicts |
+| Application database/container | remains stopped; selected-state/storage/network snapshot unchanged |
+| Forwarding | 25432 absent; loopback binding retained |
+
+This classifies **schema absent after rollback**, not uncertain commit or an
+installed-schema mismatch. Installed-state checks cannot pass with no marker or
+application tables; no completed schema installation is claimed.
+
+Bounded PostgreSQL log inspection (last 100 lines / last ten minutes, ERROR
+lines only) identified the S error at 2026-12-08 17:31:44.541 UTC:
+`operator is not unique: text || "char" at character 291`.
+Independent read-only execution of the existing SEQUENCES query reproduced:
+
+```text
+SQLSTATE 42725
+operator is not unique: text || "char"
+statement position 291
+```
+
+Exact source: scripts/linux_schema_behavior.py:34, sequence attachment ARRAY
+expression ends with `a.attname||':'||d.deptype`. pg_depend.deptype is internal
+PostgreSQL char; concatenation needs an explicit text cast. This native verifier
+SQL compatibility defect occurred before the owner transaction could commit.
+It is not evidence of a clinical model defect; installed behavior is unverified.
+
+The diagnostic also executed this candidate **SELECT only**, inside a fresh
+read-only transaction, without changing source or schema:
+
+```python
+text(str(SEQUENCES).replace('||d.deptype', '||d.deptype::text'))
+```
+
+Candidate query passed and returned zero rows on the helper-only target. This
+proves operator resolution only, not native installed sequence attachment proof.
+Diagnostic process exit 0 reflects successful diagnosis; it does not mean the
+original query passed. No verifier was weakened or modified.
+
+Minimal corrective action: cast pg_depend.deptype to text in the attachment
+query, add a focused regression for this PostgreSQL catalog type and validate
+that SELECT natively. Then obtain explicit authorization for one new guarded S
+attempt and independent installed verification. Do not repeat broad offline
+reviews or silently retry the failed mutation.
+
+Integration preparation remains conditional on installed verification. The
+existing Linux fixture CLI provides one-phase provision -> verify -> scoped
+cleanup -> verify with --authorize, protected --approval-file/--passfile/
+--artifact-dir/--upload-root and recorded --run-id. It has not been executed.
+The appointment suite test_int001a_persisted.py and clinical-chat suites
+(test_qa009_persisted.py, test_qa009c_persisted.py) explicitly pin Windows system
+ID 7713911594975124980; their CLI opt-ins are HMS_INT001A_PERSISTED,
+HMS_QA009_PERSISTED and HMS_QA009C_PERSISTED. Do not enable them against Linux
+unchanged. After installation, consolidate a reviewed exact-profile Linux
+adaptation, approved restricted-role appointment/chat batch and independent
+zero-row closure; keep browser fixture ownership separate from self-cleaning
+persisted cases. No tests/fixtures were run in this attempt.
+
+No source/safety-control change, database recreation/reset, migration, fixture,
+application DB operation, infrastructure/forwarding change, staging, commit or
+push. Existing helper and all inherited source changes preserved. Credentials
+used through protected passfiles, never exposed. Git main remains
+bb51bbde91911a3a83cf6fce513d052bfe2dcffb; 11 tracked modifications/six new files,
+nothing staged. SEC-001 and application administrator credential rotation stay open.
+
+
+## CLOUD-005E — helper H execution (2026-12-08)
+
+**H_VERIFIED_READY_FOR_S_AUTHORIZATION**. User explicitly authorized H only.
+No regression suite repeated and no source/safety-control changes made.
+
+The existing `cloud005_run` function was extracted unchanged from the runbook
+into /tmp/cloud005_launcher.sh. Native execution permissions were used for real
+protected-path validation. Exact immediate preflight and execution commands:
+
+```bash
+source /tmp/cloud005_launcher.sh
+cloud005_run verify /tmp/cloud005e_preflight.py before
+cloud005_run helper backend/scripts/linux_fresh_bootstrap.py helper --authorize helper
+cloud005_run verify backend/scripts/db003_verify.py helper medinexus_db002_admin
+cloud005_run verify backend/scripts/db003_verify.py helper medinexus_db002_test
+cloud005_run verify /tmp/cloud005e_preflight.py after
+```
+
+All five invocations exited **0**; H invoked **exactly once**. The H result was
+`{"independently_verified": true, "state": "helper"}`. Each separately requested
+admin/test verifier returned helper state and application_rows=0. No failed or
+ambiguous outcome, retry, reinstall or removal occurred.
+
+Before H: protected approved-profile byte hash, passfile protections, full Docker
+identity/storage isolation, loopback-only binding, bridge membership/identity,
+physical pg_controldata ID and independent admin/owner/test empty baseline,
+role attributes/memberships/privileges, same-postmaster paired proof and exclusive
+session checks passed. Zero prepared transactions and waiting DB locks. Initial
+headroom 9585 MiB; free disk 13.30 GiB. No application URLs/libpq settings inherited.
+
+After H, independent helper-only checks passed for all three roles. Verified:
+
+- Only public schema, db002_identity schema and its data_directory() routine
+  among user inventory; expected plpgsql extension/dependencies unchanged.
+- Schema and function owner medinexus_db002_admin; SQL SECURITY DEFINER, text
+  return, fixed search_path=pg_catalog and exact reviewed body
+  `SELECT pg_catalog.current_setting('data_directory')`.
+- Exact helper ACL/grantor/grant-option checks passed: PUBLIC has no helper
+  access; restricted test role has intended schema USAGE/function EXECUTE, and
+  invoking the helper returns the approved directory.
+- Zero public relations (therefore no application tables/sequences/indexes or
+  Alembic marker). Owner helper-only preflight passed, so target is eligible for S.
+- Physical/connected system ID 7716479205329244196, PostgreSQL 180007 and common
+  postmaster start 2026-12-08 17:21:48.101532+00:00 unchanged. Roles, grants and
+  durability verified again; no conflicting sessions/prepared transactions or
+  waiting database locks.
+- Application container selected-state/storage/network snapshot unchanged;
+  application database remains stopped. No application DB connections or changes.
+- Codespaces 25432 forwarding absent, automatic-forward ignore rule and loopback
+  binding retained. Final available memory 9557 MiB, free disk 13.30 GiB.
+
+Only helper H DDL/privileges were executed. No S, migrations, fixtures, application
+DB operations, infrastructure replacement, forwarding changes, staging, commit
+or push. Credentials were used through protected passfiles, never printed/copied.
+Inherited source changes and push protections preserved. Temporary preflight
+wrapper performs read-only checks only; it does not install or remove anything.
+
+**Next required separate authorization — S only:**
+
+```bash
+cloud005_run schema backend/scripts/bootstrap_fresh_db.py --confirm-empty
+```
+
+The existing launcher and S implementation revalidate the protected profile,
+exact target/roles/helper-only baseline/isolation before the atomic owner schema,
+guards/grants/stamp transaction, and independently verify installed state afterward.
+Native installed catalog/deparser compatibility remains unverified until S. Stop
+on failure/unknown commit; never automatically retry. No current blocker beyond
+S authorization. SEC-001/publication and application administrator rotation remain
+open separate work. Git main/HEAD unchanged, 11 modified tracked files/six new
+files, nothing staged. Documentation records this result without another review phase.
+
+
+## CLOUD-005-FASTTRACK — review, recovery and native empty preflight (2026-12-08)
+
+**READY_FOR_H_AUTHORIZATION.** No unresolved blocking P0/P1 found in the focused
+D.3 correction review. Mandatory verify_installed -> verify_catalog ->
+verify_behavior integration remains intact; columns, sequences, RI configuration,
+column ACLs, RLS/permanent relations, known public enum casts, parser limits and
+extended statistics are covered. Identity/privilege/transaction/no-retry controls
+remain preserved. Existing P2 boundaries are unchanged; no verifier expansion or
+application source change was made in FASTTRACK.
+
+Targeted command: the exact D.3 bubblewrap/connection-tripwire command recorded
+below, ending `/usr/bin/python3 /review/run.py focused`. It selects
+`test_linux_schema_catalog.py`, `test_linux_schema_behavior.py` and
+`test_linux_fresh_bootstrap.py` with `-k 'not test_owner_transaction_atomic_stamp_and_no_retry'`.
+Result: **312 passed, zero failures/errors/skips/warnings, seven deselected,
+exit 0, 9.37s**. The 579-test selection was not repeated; no persisted tests or
+SQLite connections were run.
+
+Live operations used native execution permissions (not the synthetic filesystem
+namespace): / and /home correctly stat as root-owned 0755, private directory
+operator-owned 0700, profile/passfiles protected 0600. Approved profile SHA-256
+cc79bb770ebeb55831c0a9e51b2b92a49e3ed172340ac3a48c6f13e649d6e9a0 matched.
+The D.3 namespace remains an isolated-test solution only; this live invocation
+validated actual native ancestors with unchanged production guards.
+
+Temporary execution wrapper `/tmp/cloud005_fasttrack.py` has two fixed modes:
+`prestart` and `recover-preflight`. Each process removes inherited HMS_/PG and
+DATABASE_URL variables and disables dotenv. Exact invocation from workspace:
+
+```bash
+python3 - <<'FASTTRACK_RUN'
+import os,subprocess
+v={k:x for k,x in os.environ.items() if not k.startswith(('HMS_','PG')) and 'DATABASE_URL' not in k}
+v.update(PYTHON_DOTENV_DISABLED='1',PYTHONDONTWRITEBYTECODE='1')
+raise SystemExit(subprocess.run(['backend/.venv/bin/python','-B','/tmp/cloud005_fasttrack.py','recover-preflight'],env=v).returncode)
+FASTTRACK_RUN
+```
+
+This command is **historical execution evidence, not a retry command**. It ran
+once after the separate `prestart` invocation passed. Its sole service mutation:
+
+```text
+docker --host unix:///var/run/docker.sock start 5d905471412774df2d6ff540d559c85d36f7c2d83d49711d2e3d0c09509678fc
+```
+
+Both invocations exited 0. Before start: exact container/name/image, local volume
+backing/mount, read-only secret mount, dedicated bridge/network membership,
+application storage/network exclusion, protected paths/hash and loopback-only
+binding matched. Codespaces port absence/ignore rule passed. Available memory
+9,952 MiB at the final prestart gate (cgroup-aware); disk free 13.30 GiB. Initial
+read-only resource check showed 9,975 MiB. No infrastructure was recreated or
+replaced. One start only; bounded pg_isready polling; no mutation retries.
+
+| Verified native property | Current evidence |
+|---|---|
+| Container | medinexus-disposable-cloud-db / 5d905471412774df2d6ff540d559c85d36f7c2d83d49711d2e3d0c09509678fc |
+| Image | sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 |
+| Network | medinexus-disposable-cloud-net / bca2406094fb7daaf167383bbcb2a3b4fa74929879acdac861d166118ca9324e; only disposable member after start |
+| Volume | medinexus-disposable-cloud-pgdata; local, no driver options, exact approved backing path |
+| Database / endpoint | medinexus_lab_disposable_test / 127.0.0.1:25432, loopback only, not forwarded |
+| PostgreSQL / directory | 180007 / /var/lib/postgresql/18/docker |
+| Physical and connected ID | 7716479205329244196 |
+| Common postmaster start | 2026-12-08 17:21:48.101532+00:00 |
+| Roles | admin, owner and test identities/options/memberships, database/schema privileges and durability verified independently |
+| Baseline | strict empty/native catalog inventory passed for all three roles; no helper, marker or application objects |
+| Conflicts | independent paired maintenance/actor proof; zero unrelated client sessions; zero prepared transactions and waiting database locks |
+| Isolation | application database container remained stopped; disjoint storage and networks; application URLs/PG options absent from verifier process |
+| Final service state | disposable running, application database stopped; no H/S executed |
+
+Preflight used only explicitly read-only transactions through the implemented
+identity/baseline/verifier contracts. pg_controldata supplied physical ID; native
+catalog SQL supplied independent role/empty-state evidence. No helper installation,
+schema initialization, migration, fixture, application DB operation, forwarding
+change, staging, commit or push. Credentials were used through protected passfiles
+for authorized authentication; no credential contents were printed or copied.
+
+SEC-001 remains a public-repository/history/provenance issue and blocks public
+publication. Existing records identify independently generated disposable
+credentials; fresh resource/path/network/role checks establish disposable target
+isolation. No evidence links the exposed application administrator account to
+these disposable credentials. This is not proof of absence of compromise or a
+credential comparison; application administrator rotation remains required before
+application use/public demonstration. Historical uploads were not accessed.
+
+Immediate commands use `cloud005_run` exactly as defined in
+[the existing runbook](../../backend/docs/linux_disposable_harness.md#exact-conditional-execution-commands-not-authorized-or-run-by-d),
+which revalidates hash, identities and protected paths on each invocation:
+
+```bash
+# Next required separate authorization: H only. NOT executed by FASTTRACK.
+cloud005_run helper backend/scripts/linux_fresh_bootstrap.py helper --authorize helper
+# Independently verify H before requesting S authorization.
+cloud005_run verify backend/scripts/db003_verify.py helper medinexus_db002_admin
+cloud005_run verify backend/scripts/db003_verify.py helper medinexus_db002_test
+# Immediate next mutation request after H proof: S, separately authorized.
+cloud005_run schema backend/scripts/bootstrap_fresh_db.py --confirm-empty
+# Independent installed verification after authorized S.
+cloud005_run verify backend/scripts/db003_verify.py installed medinexus_db002_admin
+cloud005_run verify backend/scripts/db003_verify.py installed medinexus_db002_owner
+cloud005_run verify backend/scripts/db003_verify.py installed medinexus_db002_test
+```
+
+On H/S failure or ambiguous commit: stop; do not retry or clean up. Recheck
+infrastructure/physical/connected identities, then run the relevant existing
+read-only verifier, one state at a time:
+
+```bash
+cloud005_run verify backend/scripts/db003_verify.py empty medinexus_db002_admin
+cloud005_run verify backend/scripts/db003_verify.py helper medinexus_db002_admin
+cloud005_run verify backend/scripts/db003_verify.py installed medinexus_db002_admin
+```
+
+A failed verifier is not proof of rollback. If no state verifies, preserve the
+unknown state for separately authorized investigation. S rollback leaves H intact.
+Native installed/default/sequence/RI deparsing remains unverified until S; a
+native compatibility failure must stop rather than trigger blind retries.
+
+Shortest recommended path before **21 December 2026** (scope recommendation,
+not authorization to implement unrelated tasks):
+
+| Classification | Remaining work / sequencing |
+|---|---|
+| Submission-critical | H -> independent helper proof -> immediate S request -> installed proof; rotate exposed application administrator credentials before application use; resolve SEC-001 before public publication; use synthetic demo data and preserve pharmacy disablement. Confirm the demonstrated first-release scope. |
+| Required integration | Authorize Linux fixture lifecycle separately; complete INT-001B.2B/C appointment browser/response-loss cases and QA-010B clinical-chat/display safety matrix; prove clean closure and privacy/auth boundaries. Establish demo application's installed revision/schema under separate authorization. |
+| Core release dependency | BE-008 durable direct-appointment idempotency/reconciliation remains NOT_STARTED; schedule a bounded backend contract/implementation after initial appointment verification, with frontend alignment. Do not describe existing ambiguous-outcome handling as durable across reloads. |
+| Optional enhancements | Additional UI polish, broad departmental coverage beyond chosen demonstration scope and nonessential infrastructure hardening; modal focus handling remains relevant to the demonstrated appointment workflow. |
+| Deferred external integrations | Pharmacy dispensing/atomic stock gateway, governed lab reference catalog, PACS/DICOM, payment/insurer integrations; keep unavailable integrations disabled or clearly manual. |
+
+Parallel allocation: Codex can prepare BE-008 contracts and the bounded backend
+integration checklist while Antigravity prepares appointment modal focus handling
+and QA-010/INT-001 browser scripts/evidence. Coordinate shared API contracts and
+use one approved live fixture owner at a time. Do not make UI work wait on more
+infrastructure reviews once H/S and installed proof succeed. Reserve the final
+days before the deadline for end-to-end reruns, demo preparation and packaging.
+
+Final Git remains main at bb51bbde91911a3a83cf6fce513d052bfe2dcffb, inherited
+11 tracked modifications/six untracked source files, index empty. FASTTRACK
+changed existing coordination/runbook documents only; no new repository source
+or application feature. Push protections remain unchanged. Stop for H authorization.
+
+
+
+## CLOUD-005D.3 — behavior/enforcement correction (2026-12-08)
+
+**UNIT_VERIFIED offline; live initialization remains BLOCKED.** D.2's P1 default/
+generated/identity, RI trigger, column ACL, RLS/persistence and enum-cast findings
+are closed at source/unit level; structural sequence options/attachment, parser
+bounds and extended statistics inventory are also covered. No native PostgreSQL
+execution, database connection (including SQLite), Docker/service action, real
+credential-content access, migration/fixture execution, staging, commit or push.
+Independent correction review and separate service recovery/preflight/H/S
+permissions remain necessary. SEC-001/administrator credential rotation stay open.
+
+Final results (zero failures/errors):
+
+| Selection | Passed | Failed | Errors | Skipped | Deselected | Warnings | Exit | Time |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| Focused Linux catalog + behavior + bootstrap | 312 | 0 | 0 | 0 | 7 | 0 | 0 | 10.22s |
+| Full permitted isolated selection below | 579 | 0 | 0 | 17 | 7 | 6 | 0 | 13.71s |
+
+All 17 persisted cases remain disabled; six existing password-reset Pydantic
+Field(example=) deprecations. This is the complete **permitted selection**, not
+the entire repository suite. Seven parameterized SQLite owner-transaction tests
+are deselected by name. Seven other SQLite cases are not selected from
+`test_db003_migration_guard.py`: test_old_guard_order_would_rollback_reported_success,
+test_guarded_migration_commits_on_success_and_closes_connection,
+test_guarded_migration_rolls_back_on_migration_failure,
+test_guard_failure_prevents_migration_and_rolls_back (two cases),
+test_commit_error_propagates_without_persisted_success, and
+test_ordinary_unguarded_alembic_transaction_still_commits. Their previous evidence
+is historical; SQLite transaction tests were not rerun in D.3.
+
+Added 108 adversarial cases: 105 in test_linux_schema_behavior.py and three
+extended-statistics state cases. Manual positive catalog rows are independently
+authored for serial/identity/generated columns, literal/time/JSON defaults and
+RI restrict/cascade triggers; full source consistency fixtures additionally use
+expectation builders and are not claimed to establish native catalog shapes.
+Negatives cover wrong defaults/generation/identity/labels, sequence type/options/
+attachment, missing/disabled/misattached/misconfigured RI triggers, column grants
+(including marker UPDATE), RLS/force-RLS/unlogged/temporary flags, wrong enum
+namespace/type/labels/casts, all parser limits, missing/duplicate rows and failed
+catalog queries. Pipeline test proves behavior failure cannot be omitted.
+
+Environment diagnosis: read-only /proc/self/uid_map shows inner 1000 -> outer 0
+(single mapped UID); outer-root ancestors are unmapped and stat as 65534. New
+synthetic private files are UID 1000/0600 with UID 1000/0700 parents, but outer
+/ (65534/0755) and /tmp (65534/01757) correctly fail validation. A private
+bubblewrap tmpfs root and /tmp stat as UID 1000/0755; the same validator accepts
+private synthetic leaves there. No validation mock, UID-65534 allowance, real
+chmod/chown, security assertion disabling or test skipping was used to fix the
+path failures. The filesystem namespace only changes the test process view.
+Host credential-path validity is NOT established. The full permitted selection
+then passed, supporting the path-mapping diagnosis for D.2's 13 failures/69 setup
+errors; no corresponding product regression remains in this selection.
+
+Earlier D.3 runs, retained for transparency: direct catalog+behavior run 211
+passed/one failed (exit 1, 4.25s): the token-limit negative input contained only
+2,803 tokens, below the selected 4,096-token bound; corrected the test input to
+4,403 tokens. Initial namespace focused selection 289 passed/seven deselected
+(exit 0, 7.07s); intermediate full run 556 passed/three failed/17 skipped/seven
+deselected/six warnings (exit 1, 10.08s): source consistency fixture incorrectly
+reported the marker's type as int4; fixed the synthetic row to varchar, keeping
+production verification strict. Intermediate focused 296 then 308 passed before
+final added cases. One diagnostic import initially lacked backend on sys.path;
+corrected before the recorded stat/guard proof. A network-namespace attempt failed
+before tests because NETLINK_ROUTE sockets are prohibited; no host/service/network
+configuration changed. Final filesystem namespace has DB connection tripwires.
+
+Exact final commands from workspace root; /tmp files are synthetic review tools.
+To reproduce after these temporary files expire, recreate the following files:
+
+```bash
+mkdir -p /tmp/cloud005d3-review
+cat > /tmp/cloud005d3-review/no_database.py <<'PY_TRIPWIRE'
+"""Test-process tripwire: every real DB connection is forbidden in D.3."""
+import sqlite3
+import psycopg
+from sqlalchemy.engine import Engine
+
+def forbidden(*args, **kwargs):
+    raise AssertionError('CLOUD-005D.3 prohibits every real database connection')
+sqlite3.connect = forbidden
+psycopg.connect = forbidden
+Engine.connect = forbidden
+PY_TRIPWIRE
+cat > /tmp/cloud005d3-review/run.py <<'PY_TEST_RUN'
+import os, subprocess, sys
+v={k:x for k,x in os.environ.items() if not k.startswith(('HMS_','PG')) and 'DATABASE_URL' not in k}
+v.update(PYTHON_DOTENV_DISABLED='1',SECRET_KEY='cloud005d3-offline-synthetic-only',PYTHONDONTWRITEBYTECODE='1',PYTHONPATH='/review',TMPDIR='/tmp')
+focused=['tests/test_linux_schema_catalog.py','tests/test_linux_schema_behavior.py','tests/test_linux_fresh_bootstrap.py']
+full=focused+['tests/test_linux_disposable_harness.py','tests/test_fresh_db_bootstrap.py','tests/test_disposable_lab_harness.py','tests/test_qa010b_browser_fixture.py','tests/test_db003_migration_guard.py::test_guard_accepts_only_exact_baseline','tests/test_db003_migration_guard.py::test_guard_rejects_wrong_url_before_query','tests/test_integration_harness.py','tests/test_encounter_schema.py','tests/test_patient_identity_phase2a.py','tests/test_int001a_persisted.py']
+a=['.venv/bin/python','-B','-m','pytest','-q','-p','no:cacheprovider','-p','no_database','--tb=short',*(focused if sys.argv[1]=='focused' else full),'-k','not test_owner_transaction_atomic_stamp_and_no_retry']
+print('COMMAND:',repr(a),flush=True)
+r=subprocess.run(a,cwd='backend',env=v)
+print('EXIT:',r.returncode,flush=True)
+raise SystemExit(r.returncode)
+PY_TEST_RUN
+bwrap --unshare-user --tmpfs / --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /home /home --bind /workspaces/MediNexus-latest /workspaces/MediNexus-latest --bind /tmp/cloud005d3-review /review --dir /tmp --proc /proc --dev /dev --chdir /workspaces/MediNexus-latest -- /usr/bin/python3 /review/run.py focused
+bwrap --unshare-user --tmpfs / --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /etc /etc --ro-bind /home /home --bind /workspaces/MediNexus-latest /workspaces/MediNexus-latest --bind /tmp/cloud005d3-review /review --dir /tmp --proc /proc --dev /dev --chdir /workspaces/MediNexus-latest -- /usr/bin/python3 /review/run.py full
+```
+
+Database connections are denied in the pytest process via sqlite3.connect,
+psycopg.connect and SQLAlchemy Engine.connect tripwires. Target mutation flags,
+PG options and URL variables are removed and dotenv is disabled. Production
+protected-path logic and all original safety assertions remain unchanged.
+
+Static validation script and exact isolated invocation:
+
+```bash
+cat > /tmp/cloud005d3-review/static.py <<'PY_STATIC'
+import ast,sys,re,subprocess
+from pathlib import Path
+sys.path[:0]=['backend','backend/tests']
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.schema import CreateTable,CreateIndex
+from src.schema_registry import current_metadata,validated_module_ddl
+from scripts.linux_fresh_bootstrap import source_head
+from scripts.linux_schema_catalog import Expression
+from scripts.linux_schema_behavior import sequences_expected,ri_expected
+from test_linux_schema_catalog import constraint_rows
+paths=['backend/scripts/linux_schema_catalog.py','backend/scripts/linux_schema_behavior.py','backend/scripts/linux_fresh_bootstrap.py','backend/scripts/bootstrap_fresh_db.py','backend/scripts/db003_verify.py','backend/tests/test_linux_schema_behavior.py','backend/tests/test_linux_schema_catalog.py','backend/tests/test_linux_fresh_bootstrap.py','backend/tests/test_linux_disposable_harness.py']
+for p in paths:ast.parse(Path(p).read_text())
+m=current_metadata();dialect=postgresql.dialect()
+statements=[str(CreateTable(t).compile(dialect=dialect)) for t in m.sorted_tables]
+statements += [str(CreateIndex(i).compile(dialect=dialect)) for t in m.tables.values() for i in t.indexes]
+exprs=[str(k.sqltext) for t in m.tables.values() for k in t.constraints if hasattr(k,'sqltext')]
+print('AST',len(paths),'TABLES',len(m.tables),'COLUMNS',sum(len(t.columns) for t in m.tables.values()),'DDL',len(statements),'FROZEN',len(validated_module_ddl()),'HEAD',source_head().get_heads())
+print('MAX_SOURCE_CHECK_CHARS',max(map(len,exprs)),'MAX_SOURCE_CHECK_TOKENS',max(len(Expression(s).tokens) for s in exprs))
+print('SEQUENCES',len(sequences_expected(m)),'RI_TRIGGERS',len(ri_expected(m,constraint_rows(m))))
+changed=subprocess.check_output(['git','diff','--name-only'],text=True).splitlines()+subprocess.check_output(['git','ls-files','--others','--exclude-standard'],text=True).splitlines()
+patterns=[r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',r'gh[pousr]_[A-Za-z0-9]{30,}',r'postgres(?:ql)?(?:\+[a-z0-9]+)?://[^\s:/]+:[^\s@]+@']
+hits=0;whitespace=0
+for p in changed:
+ s=Path(p).read_text();hits+=sum(len(re.findall(pat,s)) for pat in patterns);whitespace+=sum(x.rstrip(' \t')!=x for x in s.splitlines())
+print('PATHS',len(changed),'BOUNDED_PATTERN_HITS',hits,'TRAILING_WHITESPACE',whitespace)
+assert hits==0 and whitespace==0
+for command in [['git','diff','--check'],['git','diff','--cached','--quiet'],['backend/.venv/bin/python','-B','backend/scripts/check_tracked_uploads.py']]:subprocess.run(command,check=True)
+PY_STATIC
+python3 - <<'PY_STATIC_RUN'
+import os,subprocess
+v={k:x for k,x in os.environ.items() if not k.startswith(('HMS_','PG')) and 'DATABASE_URL' not in k}
+v.update(PYTHON_DOTENV_DISABLED='1',SECRET_KEY='cloud005d3-offline-synthetic-only',PYTHONDONTWRITEBYTECODE='1')
+raise SystemExit(subprocess.run(['backend/.venv/bin/python','-B','/tmp/cloud005d3-review/static.py'],env=v).returncode)
+PY_STATIC_RUN
+```
+
+Static results: nine AST modules, 104 tables/1081 columns, 413 PostgreSQL DDL
+compilations, 301 frozen statements, sole Alembic head d3e4f5a6b7c8; 105 structural
+sequences and 1,136 source-derived RI triggers. Largest source CHECK 427 chars/
+85 tokens; parser caps 16,384 chars/4,096 tokens/depth 64. Whitespace, tracked-upload,
+index-empty and bounded content-pattern checks passed. No clinical uploads opened.
+Final Git: main at bb51bbde91911a3a83cf6fce513d052bfe2dcffb; 11 modified tracked
+files/six new files, nothing staged; push.default=nothing and disabled push URL
+preserved. New production module: scripts/linux_schema_behavior.py; new tests:
+tests/test_linux_schema_behavior.py; existing untracked catalog module/tests
+extended. No application business logic or schemas changed.
+
+P2 exclusions: malicious builtin/dependency-record tampering, runtime sequence
+position, cluster-wide state beyond explicit target/session checks, comments/
+security labels and large-object contents. Defaults/generation/identity, column
+ACLs, RI configuration, RLS/persistence and structural sequences are no longer
+excluded. Extended statistics are inventoried and rejected. Native PostgreSQL
+18.7 catalog/deparser/privilege visibility, DDL installation, postcommit verification,
+and native Windows behavior remain NOT_VERIFIED.
+
+## CLOUD-005D.1 — Offline schema verifier hardening (2026-12-08)
+
+CLOUD-005D.1 (2026-12-08): **UNIT_VERIFIED offline; live initialization remains BLOCKED**. Corrected D's P1-A (name-only CHECK/index comparison) with mandatory PostgreSQL catalog semantics and a bounded, fail-closed expression parser; P1-B (incomplete installed inventory) with exact empty/helper/installed inventories across user namespaces and enumerated database object classes. New scripts/linux_schema_catalog.py and tests/test_linux_schema_catalog.py; Linux adapter now requires catalog proof and independent frozen-module/head checks, with existing clinical/ACL/identity/transaction controls preserved. Expected 629 PK/unique/FK/CHECK constraints including marker and 309 explicit indexes derive from current metadata; module subset remains hash-frozen. Full expanded offline selection 485 passed/17 persisted skipped/6 existing warnings (9.87s); seven AST modules, 413 PostgreSQL DDL statements for 104 tables/1081 columns, 301 frozen statements and head d3e4f5a6b7c8 pass. Inventory rejects extra helper objects, relations, routines, triggers, types, indexes, extensions and enumerated catalog objects; only narrowly defined system/internal/plpgsql objects exempted. Unsupported definitions/options and query failures stop closed. Native PostgreSQL deparsing/catalog execution and native Windows behavior remain unverified; documented exclusions include builtin-catalog tampering, column defaults/sequence state and cluster-wide objects. No DB connection, Docker/service action, credentials/profile read, staging/commit/push; all inherited implementation/docs preserved. Both services remain last-observed stopped (D evidence, not rechecked). Next requires independent source review, separately authorized service recovery, full fresh target/role/forwarding/application preflight and separately authorized H then S. SEC-001/application credential rotation remain open. See Linux runbook and TEST_RESULTS.
+
+Exact final command, workspace root (native operator permissions for strict
+private-path synthetic fixtures; no live operations):
+
+```bash
+python3 - <<'CLOUD005D1_TEST_RUN'
+import os,subprocess,tempfile
+root=tempfile.mkdtemp(prefix='.medinexus-cloud005d1-unit-',dir='/home/codespace');os.chmod(root,0o700)
+values={k:v for k,v in os.environ.items() if not k.startswith(('HMS_','PG')) and 'DATABASE_URL' not in k}
+values.update(PYTHON_DOTENV_DISABLED='1',SECRET_KEY='cloud005d1-offline-synthetic-only',TMPDIR=root)
+result=subprocess.run(['.venv/bin/python','-m','pytest','-q','tests/test_linux_schema_catalog.py','tests/test_linux_fresh_bootstrap.py','tests/test_linux_disposable_harness.py','tests/test_fresh_db_bootstrap.py','tests/test_disposable_lab_harness.py','tests/test_qa010b_browser_fixture.py','tests/test_db003_migration_guard.py','tests/test_integration_harness.py','tests/test_encounter_schema.py','tests/test_patient_identity_phase2a.py','tests/test_int001a_persisted.py'],cwd='backend',env=values)
+print('Synthetic directory:',root)
+raise SystemExit(result.returncode)
+CLOUD005D1_TEST_RUN
+```
+
+Exit 0: **485 passed, 17 skipped, six warnings in 9.87s**. Private synthetic
+root `/home/codespace/.medinexus-cloud005d1-unit-ndsr790n`. All 17 persisted
+cases remain disabled; six existing password-reset Pydantic Field(example=)
+deprecation warnings. Earlier targeted 323-pass run (5.67s), then expanded
+481/17 run (9.23s), preceded final numeric/dependency/source-head/ancillary-FK
+coverage. No test failed in these runs. One initial static import using the
+wrong module root stopped before checks; corrected PYTHONPATH=backend:backend/tests.
+No live PostgreSQL connection, network or container request was made.
+
+Added 128 regression cases relative to C: synthetic catalog acceptance for the
+full current metadata plus all three baseline states, CHECK expression and
+column dependency drift, missing/extra CHECK, index key/order/predicate/status/
+uniqueness/INCLUDE/opclass/collation/storage differences, FK target/actions/
+match/deferral, unexpected schemas/helper objects/routines/relations/types/
+triggers/policies/publications/event triggers/large-object metadata, extension
+version/membership drift, missing/duplicate inventory, query failures and
+unsupported expression/metadata options. Independent verifier integration
+asserts catalog failure propagates. Old model/clinical tests now isolate the
+new mandatory catalog layer explicitly; their original assertions remain.
+System/internal exception SQL is source-checked; query filtering has NOT run
+against PostgreSQL and is not claimed as live server evidence.
+
+Static validation used `backend/.venv/bin/python -B -c` with isolated URLs/HMS/PG
+and PYTHON_DOTENV_DISABLED=1/PYTHONPATH=backend:backend/tests: `ast.parse` of
+linux_schema_catalog.py, linux_fresh_bootstrap.py, bootstrap_fresh_db.py,
+db003_verify.py and their three changed/new Linux test modules; PostgreSQL
+`CreateTable`/`CreateIndex` compilation for every current model;
+`validated_module_ddl()`; `source_head().get_heads()`. Result: seven modules,
+413 table/index statements, 104 tables/1081 columns, 301 frozen statements,
+sole head d3e4f5a6b7c8. Source-derived counts are not installed catalog proof.
+
+Final hygiene: `backend/.venv/bin/python -B backend/scripts/check_tracked_uploads.py`;
+`git diff --check`; `git diff --cached --quiet`; bounded private-key/token/
+password-in-URL patterns over all 14 changed paths; trailing-whitespace check
+of those paths. No uploads opened or credentials inspected. All final hygiene checks exited 0: no trailing whitespace, zero high-risk pattern
+hits across 14 paths, no runtime uploads tracked and index empty. An initial
+hygiene heredoc delimiter typo stopped at Python parsing; it was corrected and
+these checks then passed, without any application or database operation. Git remains main at bb51bbde91911a3a83cf6fce513d052bfe2dcffb;
+10 modified files/four new files, empty index and push.default=nothing,
+remote.origin.pushurl=disabled://cloud003-push-blocked.
+
+## CLOUD-005D — Safety review/read-only preflight (2026-12-08)
+
+CLOUD-005D (2026-12-08): **BLOCKED; review/read-only preflight only**. HEAD bb51bbde91911a3a83cf6fce513d052bfe2dcffb and all inherited changes preserved. Approved protected profile byte hash matches cc79bb770ebeb55831c0a9e51b2b92a49e3ed172340ac3a48c6f13e649d6e9a0; strict profile/secret/three-passfile protection validation reached the container gate. Disposable container ID/name/image match approval but State.Running=false / exited; application database container is also exited. Mandatory live preflight stopped before any database connection; no service repair/start authorized. Physical/connected IDs, roles, baseline, active sessions, current forwarding and application DB health were NOT reverified. Configured host bindings remain loopback 25432 and application 15432; inactive binding configuration is not connectivity proof. Source P1 finding: installed verifier compares general CHECK names and index names/uniqueness without complete expressions/keys/predicates; isolated mocked drift was accepted. Further installed-catalog coverage lacks database-wide unexpected-object proof (including extra helper-schema objects); harden/review before S. H/S transaction ownership, exact helper proof, guarded dispatch, paired identity, rollback/no-retry controls and fixture test-role-only restrictions remain intact on inspection/offline tests. Targeted offline selection 203 passed in 4.38s, no persisted tests selected; AST five modules, bounded secret-pattern scan zero hits, tracked-upload guard and git diff checks pass. Host available RAM 11,876,000 KiB (~11,598 MiB), disk free 13.32 GiB; cgroup memory.max=max. Existing evidence identifies exposed application administrator credentials; disposable credentials were generated independently, with no evidence linking the exposure to disposable/cloud credentials. Rotation and SEC-001 remain open. No application source edits, database connections/mutations, service/forwarding changes, staging, commit or push. Separate service-start authorization, verifier correction/review, fresh complete preflight and separate explicit H then S execution authorization are required. Exact conditional commands and failure procedures are in backend/docs/linux_disposable_harness.md; evidence in TEST_RESULTS.
+
+Exact targeted offline command (workspace root; native operator permissions used
+for strict synthetic private-path fixtures):
+
+```bash
+python3 - <<'CLOUD005D_TEST_RUN'
+import os,subprocess,tempfile
+root=tempfile.mkdtemp(prefix='.medinexus-cloud005d-unit-',dir='/home/codespace');os.chmod(root,0o700)
+values={k:v for k,v in os.environ.items() if not k.startswith(('HMS_','PG')) and 'DATABASE_URL' not in k}
+values.update(PYTHON_DOTENV_DISABLED='1',SECRET_KEY='cloud005d-offline-synthetic-signing-key-not-for-runtime',TMPDIR=root)
+result=subprocess.run(['.venv/bin/python','-m','pytest','-q','tests/test_linux_fresh_bootstrap.py','tests/test_linux_disposable_harness.py','tests/test_fresh_db_bootstrap.py','tests/test_db003_migration_guard.py'],cwd='backend',env=values)
+print('Synthetic directory:',root)
+raise SystemExit(result.returncode)
+CLOUD005D_TEST_RUN
+```
+
+Result: **203 passed in 4.38s**, exit 0; no persisted module selected, no warnings
+reported. Synthetic root `.medinexus-cloud005d-unit-btv1dsy_` in private home.
+This narrower review selection does not supersede C's historical 357/17 evidence.
+
+Static commands: `backend/.venv/bin/python -B /tmp/cloud005d_offline_review.py`
+under the same URL/HMS/PG-cleared environment; AST parse of five changed/new
+Python modules; bounded private-key/token/password-in-URL patterns over the
+12 changed paths; `backend/.venv/bin/python -B backend/scripts/check_tracked_uploads.py`;
+`git diff --check`; `git diff --cached --quiet`. All exit 0. No clinical uploads
+were opened. Zero high-risk pattern hits is a bounded scan, not a comprehensive
+secret audit or SEC-001 resolution.
+
+The offline review probe uses synthetic users(id) metadata with CHECK id>0 and
+an index on id. It supplies reflected same-name CHECK id<0 and same-name,
+same-uniqueness index with a different key/false predicate. Other independent
+verification layers are mocked explicitly to isolate the model comparison;
+`verify_installed` accepts these changed definitions. This confirms P1 verifier
+incompleteness, not live catalog drift. `get_check_constraints` only names and
+`get_indexes` only name/unique are compared in linux_fresh_bootstrap.py.
+Additional source-only gap: installed mode does not run a complete database-wide
+object inventory; extra objects in the existing helper schema, operators,
+event triggers/publications etc. are not comprehensively rejected after S.
+No production/source correction was made in this review task.
+
+Bounded read-only wrapper `/tmp/cloud005d_preflight.py` used the exact recorded
+hash, isolated environment and `require_settings('verify')`, intending empty
+checks with fresh forced-read-only admin/owner/test engines. It failed at
+`verify_container` with fixed message `Docker container identity differs` before
+any database engine/connect call. Repeated only that failed gate once to expose
+the fixed safe diagnostic, then inspected selected Docker identity/state fields:
+expected full ID/name/image matched; both database containers exited. No failed
+mutation or uncertain COMMIT exists in D; no schema execution was attempted.
+Do not resume live DB proof until separately authorized service recovery and
+full fresh preflight. No claim of current PostgreSQL health, connected version,
+cluster identifier, empty baseline, roles or forwarding state is made.
+
+## CLOUD-005C implementation — offline verification (2026-12-07)
+
+**UNIT_VERIFIED offline** at unchanged HEAD
+`bb51bbde91911a3a83cf6fce513d052bfe2dcffb`. Seven pre-existing documentation
+modifications were preserved. No live target connection, Docker request,
+forwarding change, helper/application schema/migration/fixture mutation, service
+restart, commit or push was performed during this task. No actual credential
+contents or production/patient data were inspected or emitted.
+
+Source changes: new `backend/scripts/linux_fresh_bootstrap.py` and
+`backend/tests/test_linux_fresh_bootstrap.py`; modified bootstrap_fresh_db.py,
+db003_verify.py and the existing Linux verifier delegation regression in
+test_linux_disposable_harness.py. New module imports do not load dotenv,
+connect to a database or inspect Docker. Defaults still use the existing
+Windows guards. Fixture role checking code remains untouched.
+
+Exact final command from workspace root:
+
+```bash
+python3 - <<'CLOUD005C_TEST_RUN'
+import os,subprocess,tempfile
+root=tempfile.mkdtemp(prefix='.medinexus-cloud005c-unit-',dir='/home/codespace');os.chmod(root,0o700)
+values={k:v for k,v in os.environ.items() if not k.startswith(('HMS_','PG')) and 'DATABASE_URL' not in k}
+values.update(PYTHON_DOTENV_DISABLED='1',SECRET_KEY='cloud005c-offline-synthetic-signing-key-not-for-runtime',TMPDIR=root)
+result=subprocess.run(['.venv/bin/python','-m','pytest','-q','tests/test_linux_fresh_bootstrap.py','tests/test_linux_disposable_harness.py','tests/test_fresh_db_bootstrap.py','tests/test_disposable_lab_harness.py','tests/test_qa010b_browser_fixture.py','tests/test_db003_migration_guard.py','tests/test_integration_harness.py','tests/test_encounter_schema.py','tests/test_patient_identity_phase2a.py','tests/test_int001a_persisted.py'],cwd='backend',env=values)
+print('Synthetic test directory:',root)
+raise SystemExit(result.returncode)
+CLOUD005C_TEST_RUN
+```
+
+**357 passed, 17 skipped, 6 warnings in 5.95s**, exit 0. Native private synthetic
+fixture directory `/home/codespace/.medinexus-cloud005c-unit-nwjjgifn`.
+All inherited live URLs/HMS/PG options were cleared; persisted opt-ins absent.
+New tests mock engines, Docker and forwarding calls; transaction/stamp tests
+use transient in-memory SQLite. The six existing warnings are password-reset
+Pydantic Field(example=) deprecations. The public synthetic signing constant
+above is never a running-application credential. Intermediate selected runs
+passed 321/17 (7.31s) and 352/17 (6.94s), before additional enum/role checks. A subsequent 356/17 run passed in 7.18s; the final 357/17 run also covers exclusion of transport secrets from approval context.
+
+Coverage: explicit operation/hash/profile/passfile approval; changed file bytes,
+missing/modified profiles and application targets; role/DB/endpoint/version/
+cluster/postmaster mismatches and same-backend rejection; exact maintenance and
+restricted-role permissions; private passfile pinning; complete helper catalog/
+ACL exception and extra-object refusal; separate helper commit/rollback and
+ambiguous acknowledgment; atomic owner metadata/clinical guards/stamp rollback;
+postcommit proof failure with no retry; bad revision/type/nullability/enums/
+keys/indexes/rows/ownership; exact guard bodies/trigger semantics and default/
+object/marker ACLs; unexpected schemas/types; no-forward gates and CLI redaction;
+existing Windows/default behavior and test-role-only fixture rejection.
+
+Five changed/new Python modules passed `ast.parse` using
+`backend/.venv/bin/python -B -` (exit 0). Source-only PostgreSQL compilation
+produced 413 table/index statements across 104 tables/1081 columns;
+`validated_module_ddl()` confirmed 301 frozen statements;
+`source_head()` confirmed sole `d3e4f5a6b7c8`, without Alembic execution.
+Derived serial/identity plus MRN sequence names are unique and within PostgreSQL
+identifier limits (105 predicted sequences); this is source prediction, not a
+new installed catalog observation. The first system-Python static attempt
+stopped on a missing SQLAlchemy import before any connection; rerun used the
+prescribed backend virtualenv. `git diff --check` passed.
+
+Transaction guarantees are control-flow/offline proof only: caller-owned H and
+S transactions never retry, stamp shares S, marker writes by test are revoked,
+and fresh NullPool admin/owner/test read-only checks do not trust a success
+response. SQLite rollback/stamp proof does not establish native PostgreSQL DDL
+behavior. Real PostgreSQL reflection/ACL catalogs and native Windows execution
+remain NOT_VERIFIED. Mutation gates also revalidate exact Docker/storage and
+Codespaces forwarding state and use a nonblocking advisory lock plus privileged
+other-session visibility; no sessions/resources are changed to force success.
+
+All original provisioning/profile approval evidence remains below. Current
+protected profile/credentials were not read or modified by offline tests.
+Readiness: source adapters ready for review; live execution requires fresh exact
+approved-profile hash/infrastructure/role/empty-baseline/forwarding checks and
+explicit separate authorization for helper H and owner schema S. Exact common
+configuration and future commands are in the CLOUD-005C runbook section. Clear
+fixture/DB-002/DB-003/persisted flags and all PG variables; pin the three existing
+private files via the new role-specific configuration. No authorization for
+historical migrations, fixture provision, retry/cleanup or recovery is implied.
+SEC-001, credential rotation and INT-001B.2B/C remain open.
+
+
+## CLOUD-005 Phase B compatibility assessment only (2026-12-07)
+
+Operator approved the previously reported complete profile, subject to exact
+revalidation. Protected profile hash remains
+`cc79bb770ebeb55831c0a9e51b2b92a49e3ed172340ac3a48c6f13e649d6e9a0`;
+container/network/image/volume/paths match the approved profile. Physical and
+three independently connected PostgreSQL system IDs match 7716479205329244196;
+all roles observed postmaster start `2026-12-07 08:56:43.135421+00`. Explicit
+read-only admin/owner/test transactions confirmed version 180007, exact users,
+DB/bridge endpoint, restricted roles, test no CREATE/TEMP, durability on, zero
+non-system relations/routines and absent helper/Alembic marker. Current filename
+`target-profile.pending-approval.json` is retained for byte/path stability;
+recorded operator approval supersedes its filename. No target mutation opt-in
+was enabled for bootstrap, migrations or fixtures.
+
+Read-only command `backend/.venv/bin/python -B /tmp/cloud005_phaseb_readonly.py`
+exit 0. Initial system-Python attempt stopped at missing psycopg import before
+any connection; corrected invocation used the prescribed project virtualenv.
+Unchanged harness profile/container/storage validation passed. Application
+resource identity/start/mount/port baseline unchanged; health HTTP 200/healthy.
+Codespaces API confirms 25432 unforwarded, machine-local ignore rule retained.
+No forwarding, credential, role, container/network or service change in Phase B.
+
+Additional forced-read-only admin/owner SQLAlchemy checks invoked only existing
+`assert_target_database` and `assert_database_empty`; both passed against this
+approved target. These include full empty-catalog inspection beyond tables and
+routines. No bootstrap method, metadata creation or migration ran on PostgreSQL.
+
+Exact offline regression command from workspace root:
+
+```bash
+python3 - <<'PY'
+import os,subprocess,tempfile
+root=tempfile.mkdtemp(prefix='.medinexus-cloud005-phaseb-unit-',dir='/home/codespace');os.chmod(root,0o700)
+values={k:v for k,v in os.environ.items() if not k.startswith(('HMS_','PG')) and 'DATABASE_URL' not in k}
+values.update(PYTHON_DOTENV_DISABLED='1',SECRET_KEY='cloud005-phaseb-offline-synthetic-signing-key-not-for-runtime',TMPDIR=root)
+r=subprocess.run(['.venv/bin/python','-m','pytest','-q','tests/test_linux_disposable_harness.py','tests/test_disposable_lab_harness.py','tests/test_qa010b_browser_fixture.py','tests/test_integration_harness.py','tests/test_fresh_db_bootstrap.py','tests/test_db003_migration_guard.py','tests/test_encounter_schema.py','tests/test_patient_identity_phase2a.py','tests/test_int001a_persisted.py'],cwd='backend',env=values)
+print('Synthetic test directory:',root)
+raise SystemExit(r.returncode)
+PY
+```
+
+Result: **274 passed, 17 skipped, 6 warnings in 4.49s**, exit 0. Native private
+synthetic directory `/home/codespace/.medinexus-cloud005-phaseb-unit-5gsljb1b`.
+The 17 persisted writes remain disabled. Six existing Pydantic `Field(example=)`
+deprecation warnings came from password-reset schemas. All signing keys and
+records in this test command are synthetic; no runtime credential was used for
+unit tests. Transaction tests use mocks/transient in-memory SQLite, not live
+PostgreSQL migration/fixture mutations. Native Windows behavior remains unverified.
+
+Source-only `backend/.venv/bin/python -B -` validation (exit 0) parsed twelve
+reviewed bootstrap/migration/helper/harness modules with `ast.parse`, validated
+`validated_module_ddl()` (301 statements), compiled every table/index with the
+PostgreSQL dialect (104 app tables, 1081 columns), and inspected
+`ScriptDirectory` to confirm sole head `d3e4f5a6b7c8` without executing Alembic
+environment or migrations. Current dependency versions: SQLAlchemy 2.1.10,
+psycopg 3.3.9, Alembic 1.20.1, python-dotenv 1.2.4. Native read-only cgroup RAM
+preflight returned 8759 MiB; 1024 MiB provision gate passes. No PostgreSQL 18.7
+SQL compilation incompatibility was found; server DDL execution remains unverified.
+
+Offline calls confirmed `_db002_exact_url` rejects the Linux owner URL before
+connection, and `verify_db003_connection` rejects it before any mock SQL query.
+Bootstrap is pinned to Windows 15432/old system ID/directory and recognizes the
+protected helper exception only through that Windows proof. Existing Linux
+fixture identity requires test role and installed helper; installed verifier
+supports test role only. These are intentional fail-closed stops, not evidence
+that a Linux bootstrap may bypass checks. Historical migration replay is not
+approved for this blank current-schema bootstrap.
+
+**Readiness:** infrastructure/target approval and Phase B complete; NOT_READY
+for direct schema/helper execution until the Linux bootstrap adapter and
+independent admin/owner verification path are implemented, unit-tested and
+reviewed under separate authorization. Exact transaction H (helper), S (owner
+schema/default grants/clinical guards/atomic stamp), independent verification
+and rollback/ambiguous-commit procedures are in
+`backend/docs/linux_disposable_harness.md`. This assessment changed only that
+runbook and the six existing shared CLOUD-005 records. No source/harness edits,
+helper/schema/migration/fixture mutations, service changes, commits or pushes.
+SEC-001, credential rotation and INT-001B.2B/C remain open.
+
+
+## CLOUD-005 controlled replacement and Phase A completion (2026-12-07)
+
+**PROVISIONED_PENDING_APPROVAL**; source HEAD remains
+`bb51bbde91911a3a83cf6fce513d052bfe2dcffb`. This supersedes the partial
+endpoint outcome below. Explicit operator authorization covered removal of
+only disposable container `778e1b75e95ef807f903dd605445ecdf4965d1f115e7259964b95aaae2396aae`
+and internal network `8db0a8cfb25cdb1f8119911ed86bd3a77d85c72848c456a943431c02eab50d55`.
+Exact identities, sole network membership, persistent mount and unchanged
+private credentials were checked before changes. The container stopped with
+exit 0/no OOM; a networkless read-only volume inspection using `pg_controldata`
+confirmed `shut down` and system ID `7716479205329244196`. Only those exact old
+container/network IDs were removed; the persistent volume was never removed.
+
+Execution: environment-cleared `backend/.venv/bin/python -B
+/tmp/cloud005_resume.py` (HMS/PG/application URLs cleared, dotenv disabled),
+exit 0. Recreated a standard non-internal bridge and the disposable container
+from the original pinned image, entrypoint/command, existing volume and existing
+read-only credential bind. Retained 768 MiB RAM/1 CPU/128 PID limits,
+SCRAM authentication and fsync/full_page_writes/synchronous_commit on.
+Volume inspection metadata and all four original credential files were
+byte-for-byte unchanged. No credential values or hashes were emitted.
+
+Created only restricted owner/test LOGIN roles and the dedicated database.
+Both roles have NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOREPLICATION/NOBYPASSRLS,
+NOINHERIT, zero memberships and SCRAM passwords. Owner owns the disposable DB;
+test has CONNECT and public-schema USAGE, no DB CREATE/TEMP or schema CREATE.
+Both restricted roles lack CONNECT to the new cluster's postgres/template1.
+PUBLIC database and public-schema ACL entries are zero. Narrow EXECUTE on
+existing `pg_catalog.pg_control_system()` was granted for direct identity reads;
+no broad pg_monitor membership or custom helper was installed.
+
+Admin, owner and test independently connected through the actual host endpoint
+and verified matching DB/user/bridge address/port/version/system ID in explicit
+read-only transactions. All three found zero non-system relations and routines;
+`public.alembic_version` and schema `db002_identity` are absent. This is an
+uninitialized schema baseline, not a migrated integration result.
+
+Observed pending profile (all identifiers from actual inspections):
+
+```json
+{
+  "version": 1,
+  "system_id": "7716479205329244196",
+  "server_version_num": 180007,
+  "host_port": 25432,
+  "server_port": 5432,
+  "server_address": "172.18.0.2",
+  "database": "medinexus_lab_disposable_test",
+  "owner_role": "medinexus_db002_owner",
+  "test_role": "medinexus_db002_test",
+  "admin_role": "medinexus_db002_admin",
+  "data_directory": "/var/lib/postgresql/18/docker",
+  "container_id": "5d905471412774df2d6ff540d559c85d36f7c2d83d49711d2e3d0c09509678fc",
+  "container_name": "medinexus-disposable-cloud-db",
+  "image_id": "sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
+  "volume_name": "medinexus-disposable-cloud-pgdata",
+  "volume_destination": "/var/lib/postgresql",
+  "network_name": "medinexus-disposable-cloud-net",
+  "network_id": "bca2406094fb7daaf167383bbcb2a3b4fa74929879acdac861d166118ca9324e",
+  "secret_file": "/home/codespace/.medinexus-cloud005-private-8a19bnx4/postgres-admin-password"
+}
+```
+
+Protected profile file:
+`/home/codespace/.medinexus-cloud005-private-8a19bnx4/target-profile.pending-approval.json`
+
+SHA-256: `cc79bb770ebeb55831c0a9e51b2b92a49e3ed172340ac3a48c6f13e649d6e9a0`.
+Seven protected-path validations pass. `validate_profile` and unchanged
+`verify_container` pass with local volume/no driver options, exact private
+credential mount, dedicated network, exact port mapping and no application
+storage overlap. Four negative application DB/port/container/volume cases
+reject. An independent restricted read-only SQLAlchemy `verify_database` call
+passes preceding identity/role checks and fails closed at the absent protected
+helper as expected; no helper/schema check was bypassed or claimed complete.
+
+Forwarding verification: `gh codespace ports --codespace <current>
+--json sourcePort,visibility` showed 25432 absent before startup, then PRIVATE
+after automatic discovery. Work stopped for correction. Only port 25432's
+tunnel was removed using the service's specific port-deletion operation;
+management auth stayed in memory and was never printed/stored. Machine-local
+editor settings gained only `remote.portsAttributes.25432.onAutoForward=ignore`,
+preserving all other settings/forwards. This necessary runtime editor change
+is outside Git; application configuration was not changed. API absence was
+confirmed twice afterward. `ss -H -ltn 'sport = :25432'` confirmed only
+`127.0.0.1:25432`; host PostgreSQL authentication/connectivity passed. No public
+visibility was observed or requested. No claim is made that forwarding was
+never transiently present.
+
+Application ID/image/start time/mounts/ports match the original saved baseline;
+health remains HTTP 200/healthy/PostgreSQL/connected. No application DB changes
+or application service restart. Available RAM 8802 MiB, disk 13.71 GiB;
+disposable sample 37.73 MiB/768 MiB, CPU 0.00%, 9 PIDs.
+
+Private supplemental evidence: `provisioning-complete-evidence.json`,
+`port-forwarding-correction.json`, `final-network-verification.json`, and
+`execution-state.json` under the protected root. Target approval is still
+pending; no HMS_LINUX_DISPOSABLE_APPROVED execution opt-in was enabled for
+fixtures. No helper installation, application schema/bootstrap, migration or
+synthetic fixture mutation. The fresh-bootstrap implementation remains pinned
+to Windows DB-002 and requires Linux compatibility review after profile approval.
+CLOUD-004 remains UNIT_VERIFIED; INT-001B.2B/C, credential rotation and SEC-001
+remain open. No source/harness change, commit or push in this execution.
+
+
+## CLOUD-005 resumed provisioning — partial execution (2026-12-07)
+
+Operator acceptance resolved the resource-name blocker below. HEAD remained
+`bb51bbde91911a3a83cf6fce513d052bfe2dcffb`; six prior blocker documents were
+already dirty and have been reconciled with this actual outcome.
+
+Read-only preflight: approved names absent, loopback 25432 bind available,
+application health HTTP 200/healthy/connected. Pinned local image verified
+PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5). RAM 8879 MiB and disk 13.75 GiB free.
+Image entrypoint inspection used temporary networkless containers without any
+application mounts; it confirmed arbitrary-UID initialization and temporary
+SCRAM password handling. The host secret remains mode 0600/operator-owned;
+the new PostgreSQL process runs UID/GID 1000, with only its own volume/socket
+paths prepared by its startup wrapper.
+
+Provisioning command: `backend/.venv/bin/python -B /tmp/cloud005_provision.py`.
+Exit 1, sanitized `SAFE_STOP`, phase `container_created`, no automatic retry.
+The script created new credentials, volume, internal bridge and container;
+PostgreSQL initialized successfully. Requested HostConfig port binding was
+`127.0.0.1:25432 -> 5432`, but Docker reports actual
+`NetworkSettings.Ports={"5432/tcp": null}`. Host connectivity never became
+ready. No owner/test role or integration database SQL was executed. This
+internal-bridge choice prevented completion; no harness rule was relaxed.
+
+Observed resources (not an approved integration profile):
+
+| Field | Actual observation |
+|---|---|
+| Container | medinexus-disposable-cloud-db |
+| Container ID | 778e1b75e95ef807f903dd605445ecdf4965d1f115e7259964b95aaae2396aae |
+| Image ID/digest | sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 |
+| PostgreSQL | 18.7 / numeric 180007 |
+| Physical and connected system ID | 7716479205329244196 |
+| Data directory | /var/lib/postgresql/18/docker |
+| Dedicated volume | medinexus-disposable-cloud-pgdata |
+| Volume source | /var/lib/docker/volumes/medinexus-disposable-cloud-pgdata/_data |
+| Network | medinexus-disposable-cloud-net; internal=true |
+| Network ID | 8db0a8cfb25cdb1f8119911ed86bd3a77d85c72848c456a943431c02eab50d55 |
+| Container address | 172.18.0.2:5432 |
+| Integration DB | medinexus_lab_disposable_test — absent |
+| Owner/test roles | medinexus_db002_owner / medinexus_db002_test — absent |
+| Maintenance connection | medinexus_db002_admin to new cluster's postgres DB |
+
+Subsequent read-only diagnostics exit 0: exact new container ID checked;
+`pg_controldata` physical ID matched an explicit `BEGIN READ ONLY` maintenance
+connection inside only that container. Target DB absence and zero owner/test
+roles confirmed. `fsync`, `full_page_writes`, `synchronous_commit` all `on`;
+all parsed HBA auth methods are `scram-sha-256`. No password/hash was printed.
+Seven native protected-path checks passed for private root, artifacts, upload
+root, admin password file and three dedicated passfiles. No source/harness
+file was changed. Draft configuration passes structural `validate_profile`;
+actual `verify_container` raises IntegrationSafetyError as required for the
+unpublished port. Full helper-dependent identity verification is not runnable
+before separately approved helper installation; no complete target profile
+has been presented as verified or approved.
+
+Private evidence (outside Git):
+`/home/codespace/.medinexus-cloud005-private-8a19bnx4/` contains
+`execution-state.json`, `application-baseline.json`,
+`partial-provisioning-evidence.json`, private credentials and artifact/upload
+directories. Do not print credential files or rerun the creation script.
+
+Application container ID/image/start timestamp/mounts/ports matched its saved
+preflight baseline; health remained HTTP 200/healthy/connected. No application
+DB mutation or service restart. Final RAM 8810 MiB, disk 13.71 GiB free;
+disposable container 34.92 MiB/768 MiB, CPU 0.02%, 9 PIDs (sample). The new
+network, container, volume and credentials are retained. No existing container
+or volume was deleted. Further work requires authorization to replace only the
+new disposable container/network as a standard bridge, retaining data volume
+and credentials, then complete Phase A and reobserve identity. Target approval
+still precedes helper, schema/bootstrap, migration and synthetic fixtures.
+SEC-001 and exposed application administrator credential rotation remain open.
+
+
+## CLOUD-005 resource-name safety stop (2026-12-07)
+
+HEAD `bb51bbde91911a3a83cf6fce513d052bfe2dcffb`, initially clean main.
+Source-only `python3 -B` AST inspection extracted the actual name regex from
+`backend/tests/linux_disposable_target.py` and applied `re.fullmatch`:
+
+| Name | Source-derived namespace check |
+|---|---|
+| medinexus-cloud-disposable-db | REJECTED_NAME |
+| medinexus-cloud-disposable-pgdata | REJECTED_NAME |
+| medinexus-disposable-cloud-db | ACCEPTED_NAME |
+| medinexus-disposable-cloud-pgdata | ACCEPTED_NAME |
+| medinexus-disposable-cloud-net | ACCEPTED_NAME |
+
+Command exit 0. This is not a complete profile or live identity validation.
+Mandatory conflict triggers the user's explicit safe-stop instruction.
+No Docker command, database connection, resource availability check,
+credential generation, protected-path provisioning, schema/helper mutation,
+fixture action or service restart was performed. Health/RAM/disk were not
+reverified after the naming stop. Alternative names remain unapproved and
+resource availability remains NOT_VERIFIED. Documentation only; no commit/push.
+
 ## CLOUD-004 final review and authorized local commit (2026-12-07)
 
 Reviewed all 17 task paths, including all five new files. Found and fixed a

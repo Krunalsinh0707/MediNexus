@@ -44,6 +44,12 @@ class DB:
     def add(self, value):
         self.added.append(value)
 
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
 
 def denied(call, code):
     with pytest.raises(HTTPException) as exc:

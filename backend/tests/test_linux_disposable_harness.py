@@ -359,16 +359,20 @@ def test_windows_acl_dispatch_with_mocked_windows_tools(monkeypatch):
 
 def test_linux_verifier_uses_same_guards_and_disposes(profile, tmp_path, monkeypatch):
     import db003_verify as verifier
+    from scripts import linux_fresh_bootstrap as fresh
     mock_docker(monkeypatch, profile)
     values = environment(tmp_path, profile)
     monkeypatch.setattr(os, "environ", values)
     calls = []
-    engine = SimpleNamespace(dispose=lambda: calls.append("dispose"))
-    monkeypatch.setattr(verifier, "create_engine", lambda *_a, **_k: engine)
-    monkeypatch.setattr(harness, "read_only_snapshot", lambda *_a, **kw: calls.append(kw["target"]) or {})
+    def verify(mode, role):
+        calls.append((mode, role))
+        return {"rows": 0}
+    monkeypatch.setattr(fresh, "verify_linux", verify)
     result = verifier.verify("installed", linux.TEST_ROLE)
-    assert result["rows"] == 0 and calls == [profile, "dispose"]
-    with pytest.raises(ValueError): verifier.verify("installed", linux.ADMIN_ROLE)
+    assert result["rows"] == 0 and calls == [("installed", linux.TEST_ROLE)]
+    verifier.verify("installed", linux.ADMIN_ROLE)
+    verifier.verify("empty", linux.OWNER_ROLE)
+    assert calls[-2:] == [("installed", linux.ADMIN_ROLE), ("empty", linux.OWNER_ROLE)]
 
 
 def test_untrusted_helper_is_never_invoked(profile, tmp_path, monkeypatch):

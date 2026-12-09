@@ -6,7 +6,7 @@ from datetime import datetime
 import logging
 
 from src.database import get_db
-from src.models import EmergencyRequest, Doctor, User, Notification
+from src.models import EmergencyRequest, Doctor, User, Notification, AuditLog
 from src.auth import get_current_user, get_current_doctor
 from src.security.rate_limiter import rate_limit
 
@@ -16,9 +16,32 @@ router = APIRouter(prefix="/emergency", tags=["Emergency System"])
 
 ALLOWED_SEVERITIES = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
 ALLOWED_STATUSES = {"ACKNOWLEDGED", "ASSIGNED", "IN_REVIEW", "IN_TREATMENT", "RESOLVED", "CANCELLED"}
+STATUS_TRANSITIONS = {
+    "REQUESTED": {"ACKNOWLEDGED", "ASSIGNED", "CANCELLED"},
+    "ACKNOWLEDGED": {"ASSIGNED", "IN_REVIEW", "CANCELLED"},
+    "ASSIGNED": {"IN_REVIEW", "CANCELLED"},
+    "IN_REVIEW": {"IN_TREATMENT", "CANCELLED"},
+    "IN_TREATMENT": {"RESOLVED", "CANCELLED"},
+    "RESOLVED": set(), "CANCELLED": set(),
+}
+
+
+def _patient_actor(current_user):
+    if current_user.role not in {"patient", "user"}:
+        raise HTTPException(status_code=403, detail="Patient account required")
+
+
+def _queue_scope(db, current_user):
+    if current_user.role in {"admin", "hospital_admin", "emergency_doctor"}:
+        return None
+    doctor = db.query(Doctor).filter(Doctor.user_id == current_user.user_id,
+                                     Doctor.status == "Active").first()
+    if current_user.role != "doctor" or doctor is None:
+        raise HTTPException(status_code=403, detail="Active clinician profile required")
+    return doctor.id
 
 class EmergencyCreate(BaseModel):
-    severity: str = "HIGH" # LOW, MEDIUM, HIGH, CRITICAL
+    severity: str # Patient-reported urgency, not a clinical priority assessment.
     symptoms: Optional[str] = None
     location: Optional[str] = None
     contact_phone: Optional[str] = None
@@ -34,40 +57,52 @@ def trigger_emergency(
     current_user = Depends(get_current_user),
     _limiter: None = Depends(rate_limit(max_requests=5, window_seconds=300, prefix="emergency_req"))
 ):
-    severity_clean = (data.severity or "HIGH").strip().upper()
+    _patient_actor(current_user)
+    severity_clean = (data.severity or "").strip().upper()
     if severity_clean not in ALLOWED_SEVERITIES:
         raise HTTPException(status_code=400, detail=f"Invalid severity level. Allowed: {', '.join(sorted(ALLOWED_SEVERITIES))}")
 
     user = db.query(User).filter(User.id == current_user.user_id).first()
     
-    request = EmergencyRequest(
+    emergency = EmergencyRequest(
         patient_id=current_user.user_id,
         severity=severity_clean,
         status="REQUESTED",
-        symptoms=(data.symptoms or "Patient initiated urgent emergency trigger")[:500],
-        location=(data.location or "Patient Current Location")[:255],
+        symptoms=(data.symptoms or "").strip()[:500],
+        location=(data.location or "").strip()[:255],
         contact_phone=(data.contact_phone or (user.mobile_no if user else ""))[:30]
     )
-    db.add(request)
+    if not emergency.symptoms:
+        raise HTTPException(status_code=422, detail="Symptoms are required")
+    db.add(emergency)
     
     # Notify emergency doctors & admins
-    emergency_docs = db.query(Doctor).join(User, Doctor.user_id == User.id).filter(User.role.in_(["emergency_doctor", "hospital_admin", "admin"])).all()
+    emergency_docs = db.query(Doctor).join(User, Doctor.user_id == User.id).filter(
+        Doctor.status == "Active", User.role == "emergency_doctor").all()
     for doc in emergency_docs:
         db.add(Notification(
             user_id=doc.user_id,
             title="🔴 EMERGENCY ALERT TRIGGERED",
-            message=f"Urgent emergency from patient {user.full_name if user else ''}. Symptoms: {data.symptoms or 'Urgent'}",
+            message="A patient emergency request is awaiting clinical review.",
             type="EMERGENCY"
         ))
 
-    db.commit()
-    db.refresh(request)
-    logger.info(f"Emergency request #{request.id} initiated by user #{current_user.user_id}")
-    return {"message": "Emergency request initiated. Response team notified.", "emergency_id": request.id}
+    try:
+        db.flush()
+        emergency_id = emergency.id
+        db.add(AuditLog(user_id=current_user.user_id, action="emergency_requested",
+                        details={"emergency_id": emergency_id}))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    logger.info("Emergency request submitted")
+    return {"message": "Emergency request submitted for review.", "emergency_id": emergency_id, "status": "REQUESTED"}
 
 @router.get("/my")
 def get_my_emergencies(db: Session = Depends(get_db), current_user = Depends(get_current_user)):
     """Allows patient to view only their own emergency history."""
+    _patient_actor(current_user)
     requests = db.query(EmergencyRequest).filter(
         EmergencyRequest.patient_id == current_user.user_id
     ).order_by(EmergencyRequest.created_at.desc()).limit(50).all()
@@ -86,8 +121,13 @@ def get_my_emergencies(db: Session = Depends(get_db), current_user = Depends(get
 
 @router.get("/queue")
 def get_emergency_queue(db: Session = Depends(get_db), current_user = Depends(get_current_doctor)):
-    """Restricted to doctors and admins. Regular patients cannot access the emergency queue."""
-    requests = db.query(EmergencyRequest).filter(EmergencyRequest.status != "RESOLVED").order_by(EmergencyRequest.created_at.desc()).all()
+    """Hospital leaders/emergency clinicians see the queue; other doctors see assigned rows."""
+    doctor_id = _queue_scope(db, current_user)
+    query = db.query(EmergencyRequest).filter(
+        EmergencyRequest.status.notin_(("RESOLVED", "CANCELLED")))
+    if doctor_id is not None:
+        query = query.filter(EmergencyRequest.assigned_doctor_id == doctor_id)
+    requests = query.order_by(EmergencyRequest.created_at.desc()).all()
     result = []
     for r in requests:
         patient = db.query(User).filter(User.id == r.patient_id).first()
@@ -105,9 +145,20 @@ def get_emergency_queue(db: Session = Depends(get_db), current_user = Depends(ge
             "symptoms": r.symptoms,
             "location": r.location,
             "assigned_doctor": doc_user.full_name if doc_user else "Unassigned",
+            "assigned_doctor_id": r.assigned_doctor_id,
             "created_at": r.created_at.strftime("%Y-%m-%d %H:%M:%S") if r.created_at else ""
         })
     return result
+
+
+@router.get("/clinicians")
+def get_emergency_clinicians(db: Session = Depends(get_db), current_user = Depends(get_current_doctor)):
+    if current_user.role not in {"admin", "hospital_admin", "emergency_doctor"}:
+        raise HTTPException(status_code=403, detail="Emergency assignment authorization required")
+    rows = db.query(Doctor).join(User, Doctor.user_id == User.id).filter(
+        Doctor.status == "Active", User.role == "emergency_doctor",
+        User.password_hash.is_not(None)).all()
+    return [{"id": doctor.id, "full_name": doctor.user.full_name} for doctor in rows]
 
 @router.put("/{emergency_id}/status")
 def update_emergency_status(
@@ -121,12 +172,27 @@ def update_emergency_status(
     if status_clean not in ALLOWED_STATUSES:
         raise HTTPException(status_code=400, detail=f"Invalid emergency status. Allowed: {', '.join(sorted(ALLOWED_STATUSES))}")
 
-    req = db.query(EmergencyRequest).filter(EmergencyRequest.id == emergency_id).first()
+    actor_doctor_id = _queue_scope(db, current_user)
+    req = db.query(EmergencyRequest).filter(EmergencyRequest.id == emergency_id).with_for_update().populate_existing().first()
     if not req:
         raise HTTPException(status_code=404, detail="Emergency request not found")
+    if actor_doctor_id is not None and req.assigned_doctor_id != actor_doctor_id:
+        raise HTTPException(status_code=403, detail="Emergency request is not assigned to this clinician")
+    if status_clean not in STATUS_TRANSITIONS.get(req.status, set()):
+        raise HTTPException(status_code=409, detail="Emergency status transition is not allowed")
+    if status_clean == "ASSIGNED" and update.doctor_id is None:
+        raise HTTPException(status_code=422, detail="An active emergency clinician must be assigned")
+    if update.doctor_id is not None:
+        target = db.query(Doctor).join(User, Doctor.user_id == User.id).filter(
+            Doctor.id == update.doctor_id, Doctor.status == "Active",
+            User.role == "emergency_doctor", User.password_hash.is_not(None)).first()
+        if target is None:
+            raise HTTPException(status_code=422, detail="Active emergency clinician required")
+        if actor_doctor_id is not None and update.doctor_id != actor_doctor_id:
+            raise HTTPException(status_code=403, detail="Cannot reassign another clinician")
 
     req.status = status_clean
-    if update.doctor_id:
+    if update.doctor_id is not None:
         req.assigned_doctor_id = update.doctor_id
     if status_clean == "RESOLVED":
         req.resolved_at = datetime.now()
@@ -139,5 +205,13 @@ def update_emergency_status(
         type="EMERGENCY"
     ))
 
-    db.commit()
-    return {"message": f"Emergency status updated to {status_clean}"}
+    db.add(AuditLog(user_id=current_user.user_id, action="emergency_status_changed",
+                    details={"emergency_id": req.id, "to_status": status_clean,
+                             "assigned_doctor_id": req.assigned_doctor_id}))
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return {"message": f"Emergency status updated to {status_clean}", "status": status_clean,
+            "emergency_id": req.id}

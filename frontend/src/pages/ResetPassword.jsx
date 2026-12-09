@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Lock, Eye, EyeOff, CheckCircle2, AlertCircle, RefreshCw, KeyRound, Check, X, Activity } from 'lucide-react';
+import { Lock, Eye, EyeOff, CheckCircle2, AlertCircle, RefreshCw, KeyRound, Check, X } from 'lucide-react';
 import passwordResetService from '../services/passwordResetService';
+import { clearResetChallenge, getResetChallenge } from '../services/resetChallenge';
+import { evaluatePasswordStrength, extractApiErrorMessage } from './authFormUtils';
+
+const MotionDiv = motion.div;
 
 const ResetPassword = () => {
   const navigate = useNavigate();
@@ -13,7 +17,6 @@ const ResetPassword = () => {
   const portalLabel = portal === 'doctor' ? 'Doctor Portal' : portal === 'admin' ? 'Admin Portal' : 'Patient Portal';
 
   const emailFromState = location.state?.email || sessionStorage.getItem('health_reset_email') || '';
-  const otpFromState = location.state?.otp || sessionStorage.getItem('health_reset_otp') || '';
 
   const [email, setEmail] = useState(emailFromState);
   const [password, setPassword] = useState('');
@@ -22,39 +25,31 @@ const ResetPassword = () => {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ text: '', type: '' });
+  const redirectTimerRef = useRef(null);
+  const submittingRef = useRef(false);
 
-  // Calculate real-time password strength
-  const calculateStrength = (pwd) => {
-    if (!pwd) return { label: '', score: 0, color: 'bg-slate-200' };
+  useEffect(() => {
+    sessionStorage.removeItem('health_reset_otp');
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
-    const hasMinLen = pwd.length >= 8;
-    const hasUpper = /[A-Z]/.test(pwd);
-    const hasLower = /[a-z]/.test(pwd);
-    const hasNumber = /[0-9]/.test(pwd);
-    const hasSpecial = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(pwd);
-
-    const score = [hasMinLen, hasUpper, hasLower, hasNumber, hasSpecial].filter(Boolean).length;
-
-    if (score <= 2) return { label: 'Weak', score: 33, color: 'bg-rose-500', textColor: 'text-rose-600' };
-    if (score <= 4) return { label: 'Medium', score: 66, color: 'bg-amber-500', textColor: 'text-amber-600' };
-    return { label: 'Strong', score: 100, color: 'bg-teal-500', textColor: 'text-[#0F9D8A]' };
-  };
-
-  const strength = calculateStrength(password);
-
-  const criteria = [
-    { label: 'Minimum 8 characters', met: password.length >= 8 },
-    { label: 'Uppercase letter (A-Z)', met: /[A-Z]/.test(password) },
-    { label: 'Lowercase letter (a-z)', met: /[a-z]/.test(password) },
-    { label: 'Numeric digit (0-9)', met: /[0-9]/.test(password) },
-    { label: 'Special character (!@#...)', met: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password) },
-  ];
+  const strength = evaluatePasswordStrength(password);
+  const criteria = strength.criteria;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading || submittingRef.current) return;
 
-    if (!email) {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
       setMessage({ text: 'Missing registered email address.', type: 'error' });
+      return;
+    }
+    const otp = getResetChallenge(cleanEmail);
+    if (!otp) {
+      setMessage({ text: 'Your verified code is missing or expired. Request a new password reset code.', type: 'error' });
       return;
     }
 
@@ -63,37 +58,45 @@ const ResetPassword = () => {
       return;
     }
 
-    if (strength.label !== 'Strong' && strength.score < 66) {
+    if (strength.score < 100) {
       setMessage({ text: 'Password must meet all security rules.', type: 'error' });
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     setMessage({ text: '', type: '' });
 
     try {
-      const res = await passwordResetService.resetPassword(email, password, confirmPassword);
+      const res = await passwordResetService.resetPassword(cleanEmail, otp, password, confirmPassword);
 
       if (res.success) {
+        clearResetChallenge();
         setMessage({ text: 'Password Updated Successfully', type: 'success' });
 
         // Clean session storage
         sessionStorage.removeItem('health_reset_email');
         sessionStorage.removeItem('health_reset_otp');
 
-        setTimeout(() => {
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
           navigate(backLoginUrl, {
             state: { message: 'Password Updated Successfully. Please sign in.' }
           });
         }, 1500);
       } else {
-        setMessage({ text: res.message || 'Failed to update password.', type: 'error' });
+        clearResetChallenge();
+        setMessage({ text: 'The code is invalid, expired, or already used. Request a new password reset code.', type: 'error' });
       }
     } catch (err) {
-      const rawErr = err.response?.data?.message || err.response?.data?.detail || 'Failed to reset password.';
-      const errMsg = typeof rawErr === 'string' ? rawErr : (Array.isArray(rawErr) ? rawErr.map(e => e.msg).join(', ') : 'Password reset failed.');
-      setMessage({ text: errMsg, type: 'error' });
+      if ([400, 409, 422].includes(err?.response?.status)) {
+        clearResetChallenge();
+        setMessage({ text: 'The code is invalid or expired. Request a new password reset code.', type: 'error' });
+      } else {
+        setMessage({ text: extractApiErrorMessage(err, 'Failed to reset password. Please try again.'), type: 'error' });
+      }
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -102,7 +105,7 @@ const ResetPassword = () => {
     <div className="min-h-screen bg-[#F7FAFC] flex items-center justify-center p-6 relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none z-0 bg-[radial-gradient(circle_at_15%_50%,rgba(15,157,138,0.06)_0%,transparent_50%),radial-gradient(circle_at_85%_30%,rgba(14,165,233,0.06)_0%,transparent_50%)]" />
 
-      <motion.div 
+      <MotionDiv
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-lg relative z-10"
@@ -118,7 +121,8 @@ const ResetPassword = () => {
         <div className="bg-white rounded-3xl p-8 shadow-xl border border-slate-100">
           <AnimatePresence>
             {message.text && (
-              <motion.div
+              <MotionDiv
+                role={message.type === 'error' ? 'alert' : 'status'}
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
@@ -134,40 +138,43 @@ const ResetPassword = () => {
                   <AlertCircle size={18} className="shrink-0 mt-0.5" />
                 )}
                 <div>{message.text}</div>
-              </motion.div>
+              </MotionDiv>
             )}
           </AnimatePresence>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6" noValidate>
             {!emailFromState && (
               <div className="space-y-2">
-                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Email Address</label>
-                <input 
-                  type="email" 
-                  required 
-                  value={email} 
-                  onChange={(e) => setEmail(e.target.value)}
+                <label htmlFor="reset-email" className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Email Address</label>
+                <input
+                  id="reset-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => { clearResetChallenge(); setEmail(e.target.value); }}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 px-4 text-sm font-bold focus:outline-none focus:ring-4 focus:ring-teal-500/5 focus:border-[#0F9D8A]"
-                  placeholder="user@gmail.com"
+                  placeholder="user@example.com"
                 />
               </div>
             )}
 
             {/* New Password */}
             <div className="space-y-2">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">New Password</label>
+              <label htmlFor="reset-new-password" className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">New Password</label>
               <div className="relative group">
                 <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0F9D8A] transition-colors" size={18} />
-                <input 
-                  type={showPassword ? 'text' : 'password'} 
-                  required 
-                  value={password} 
+                <input
+                  id="reset-new-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 pl-11 pr-12 text-sm font-bold focus:outline-none focus:ring-4 focus:ring-teal-500/5 focus:border-[#0F9D8A]"
                   placeholder="Enter new password"
                 />
-                <button 
-                  type="button" 
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Hide new password' : 'Show new password'}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
@@ -207,19 +214,21 @@ const ResetPassword = () => {
 
             {/* Confirm Password */}
             <div className="space-y-2">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Confirm Password</label>
+              <label htmlFor="reset-confirm-password" className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Confirm Password</label>
               <div className="relative group">
                 <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0F9D8A] transition-colors" size={18} />
-                <input 
-                  type={showConfirmPassword ? 'text' : 'password'} 
-                  required 
-                  value={confirmPassword} 
+                <input
+                  id="reset-confirm-password"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 pl-11 pr-12 text-sm font-bold focus:outline-none focus:ring-4 focus:ring-teal-500/5 focus:border-[#0F9D8A]"
                   placeholder="Re-enter new password"
                 />
-                <button 
-                  type="button" 
+                <button
+                  type="button"
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                   className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
@@ -240,14 +249,17 @@ const ResetPassword = () => {
               )}
             </button>
           </form>
+          <Link to={`/forgot-password?portal=${portal}`} onClick={clearResetChallenge} className="mt-4 block text-center text-xs font-bold text-[#0F9D8A] underline">
+            Request a new reset code
+          </Link>
 
           <div className="mt-6 text-center">
-            <Link to={backLoginUrl} className="text-xs font-bold text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-wider">
+            <Link to={backLoginUrl} onClick={clearResetChallenge} className="text-xs font-bold text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-wider">
               Back to {portalLabel}
             </Link>
           </div>
         </div>
-      </motion.div>
+      </MotionDiv>
     </div>
   );
 };

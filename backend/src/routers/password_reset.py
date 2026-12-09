@@ -1,5 +1,6 @@
 import re
 import logging
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -60,36 +61,33 @@ async def forgot_password(
         User.password_hash.is_not(None),
     ).first()
     if not user:
-        return PasswordResetResponse(success=False, message="Email not registered")
+        return PasswordResetResponse(success=True, message="If the account is eligible, a reset code will be sent.")
 
     # Extract request IP and user agent for audit
     ip_addr = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
 
     # 2. Generate and save OTP
-    ok, msg, otp_code = otp_service.create_otp_for_email(
+    ok, _msg, otp_code = otp_service.create_otp_for_email(
         db=db,
         email=email_clean,
         ip_address=ip_addr,
         user_agent=user_agent
     )
     if not ok:
-        return PasswordResetResponse(success=False, message=msg)
+        return PasswordResetResponse(success=True, message="If the account is eligible, a reset code will be sent.")
 
-    logger.info(f"🔑 Password reset OTP requested and generated for {email_clean}")
+    logger.info("Password reset OTP requested")
 
     # 3. Send email asynchronously via Gmail SMTP
     try:
         user_name = user.full_name or "User"
         await email_service.send_password_reset_otp(email_clean, otp_code, user_name)
-    except Exception as e:
-        logger.error(f"Failed to dispatch reset email: {e}")
-        return PasswordResetResponse(
-            success=False,
-            message="Failed to deliver reset email. Please contact hospital support."
-        )
+    except Exception:
+        logger.error("Failed to dispatch reset email")
+        return PasswordResetResponse(success=True, message="If the account is eligible, a reset code will be sent.")
 
-    return PasswordResetResponse(success=True, message="OTP Sent Successfully")
+    return PasswordResetResponse(success=True, message="If the account is eligible, a reset code will be sent.")
 
 @router.post("/verify-otp", response_model=PasswordResetResponse)
 async def verify_otp(
@@ -108,11 +106,11 @@ async def verify_otp(
         User.password_hash.is_not(None),
     ).first()
     if not eligible_user:
-        return PasswordResetResponse(success=False, message="Email not registered")
+        return PasswordResetResponse(success=False, message="Invalid or expired reset code.")
 
-    ok, msg = otp_service.verify_otp_for_email(db, email_clean, otp_clean)
+    ok, _msg = otp_service.verify_otp_for_email(db, email_clean, otp_clean)
     if not ok:
-        return PasswordResetResponse(success=False, message=msg)
+        return PasswordResetResponse(success=False, message="Invalid or expired reset code.")
 
     return PasswordResetResponse(success=True, message="OTP Verified")
 
@@ -137,29 +135,39 @@ async def reset_password(
         return PasswordResetResponse(success=False, message=strength_msg)
 
     # 3. Check OTP record status
-    otp_record = db.query(PasswordResetOTP).filter(
-        PasswordResetOTP.email == email_clean
-    ).order_by(PasswordResetOTP.id.desc()).first()
-
-    if not otp_record or not otp_record.verified:
-        return PasswordResetResponse(success=False, message="OTP verification required before resetting password.")
-
-    # 4. Hash new password using bcrypt
-    new_pw_hash = get_password_hash(req.password)
-
-    # 5. Update user in MySQL database
+    # Lock the account first. Concurrent resets for this account serialize here.
     user = db.query(User).filter(
         func.lower(func.btrim(User.email)) == email_clean,
         User.password_hash.is_not(None),
-    ).first()
+    ).with_for_update().first()
     if not user:
-        return PasswordResetResponse(success=False, message="Email not registered")
+        return PasswordResetResponse(success=False, message="Reset authorization is invalid or expired.")
+    otp_record = db.query(PasswordResetOTP).filter(
+        func.lower(func.btrim(PasswordResetOTP.email)) == email_clean
+    ).order_by(PasswordResetOTP.id.desc()).with_for_update().first()
+    if not otp_record or not otp_record.verified or otp_record.attempts >= 5:
+        db.rollback()
+        return PasswordResetResponse(success=False, message="Reset authorization is invalid or expired.")
+    if not otp_service.matches_otp(otp_record.otp, req.otp):
+        otp_record.attempts += 1
+        db.commit()
+        return PasswordResetResponse(success=False, message="Reset authorization is invalid or expired.")
+    expires_at = otp_record.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= datetime.now(timezone.utc):
+        db.rollback()
+        return PasswordResetResponse(success=False, message="Reset authorization is invalid or expired.")
 
-    user.password_hash = new_pw_hash
-    db.commit()
+    try:
+        user.password_hash = get_password_hash(req.password)
+        db.query(PasswordResetOTP).filter(
+            func.lower(func.btrim(PasswordResetOTP.email)) == email_clean
+        ).delete(synchronize_session=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
-    # 6. Delete OTP
-    otp_service.delete_otp_for_email(db, email_clean)
-
-    logger.info(f"🔑 Password successfully reset for user {email_clean}")
+    logger.info("Password successfully reset")
     return PasswordResetResponse(success=True, message="Password Updated Successfully")

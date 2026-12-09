@@ -1,28 +1,12 @@
-import React, { useState } from 'react';
-import { 
-  Bell, Shield, CheckCircle2, 
-  Save, KeyRound, Globe
+import React from 'react';
+import {
+  Bell, Shield, AlertCircle,
+  KeyRound, Globe
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 const SettingsPage = () => {
   const navigate = useNavigate();
-
-  // Settings state with realistic defaults
-  const [emailAlerts, setEmailAlerts] = useState(true);
-  const [smsReminders, setSmsReminders] = useState(true);
-  const [abnormalAlerts, setAbnormalAlerts] = useState(true);
-  const [hospitalSharing, setHospitalSharing] = useState(true);
-  const [researchConsent, setResearchConsent] = useState(false);
-  const [glucoseUnit, setGlucoseUnit] = useState('mg/dL');
-  const [weightUnit, setWeightUnit] = useState('kg');
-  const [savedSuccess, setSavedSuccess] = useState(false);
-
-  const handleSave = (e) => {
-    e.preventDefault();
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
-  };
 
   return (
     <div className="min-h-screen bg-[#F6F9FB] p-6 lg:p-8">
@@ -32,88 +16,72 @@ const SettingsPage = () => {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F9D8A] bg-teal-50 px-2.5 py-0.5 rounded">
-                Patient Account
+                Account & Security
               </span>
               <span className="text-xs text-slate-400 font-medium">• Portal Configurations</span>
             </div>
-            <h1 className="text-xl font-bold text-slate-900 mt-1">Portal Settings & Clinical Preferences</h1>
+            <h1 className="text-xl font-bold text-slate-900 mt-1">Portal Settings & Security</h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Manage clinical notifications, unit conventions, and medical record privacy preferences.
+              Manage account security and review platform preference availability.
             </p>
           </div>
-
-          {savedSuccess && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold">
-              <CheckCircle2 size={14} className="text-emerald-600" />
-              <span>Preferences Saved</span>
-            </div>
-          )}
         </div>
 
-        <form onSubmit={handleSave} className="space-y-6">
-          {/* Section 1: Clinical Notifications */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 flex items-start gap-2.5">
+          <AlertCircle size={16} className="shrink-0 mt-0.5 text-amber-700" />
+          <div>
+            <p className="font-bold">Notification, Unit, and Consent Persistence Unavailable</p>
+            <p className="mt-0.5 text-amber-800">
+              Server endpoints for notification channels, measurement units, and research consent preferences are not configured yet. Controls below are read-only so unpersisted changes are not falsely shown as saved. Password reset remains active.
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-6">
+          {/* Section 1: Clinical Notifications (Read-Only / Unavailable) */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4 opacity-65">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
               <Bell size={18} className="text-[#0F9D8A]" />
               <div>
                 <h2 className="text-sm font-bold text-slate-900 uppercase tracking-tight">
-                  Clinical Notifications
+                  Clinical Notifications (Unavailable)
                 </h2>
-                <p className="text-xs text-slate-500">Choose how and when hospital updates are communicated.</p>
+                <p className="text-xs text-slate-500">Notification delivery preferences are managed by backend policy.</p>
               </div>
             </div>
 
             <div className="divide-y divide-slate-100 space-y-1">
-              <label className="flex items-center justify-between py-3 cursor-pointer">
-                <div>
-                  <span className="text-xs font-bold text-slate-800 block">Diagnostic Report Readiness Alerts</span>
-                  <span className="text-[11px] text-slate-400">Receive an email notification as soon as a laboratory panel is verified.</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={emailAlerts}
-                  onChange={(e) => setEmailAlerts(e.target.checked)}
-                  className="w-4 h-4 rounded text-[#0F9D8A] focus:ring-[#0F9D8A] border-slate-300"
-                />
-              </label>
-
-              <label className="flex items-center justify-between py-3 cursor-pointer">
-                <div>
-                  <span className="text-xs font-bold text-slate-800 block">SMS Appointment Reminders</span>
-                  <span className="text-[11px] text-slate-400">Receive SMS notifications 24 hours and 2 hours prior to scheduled consultations.</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={smsReminders}
-                  onChange={(e) => setSmsReminders(e.target.checked)}
-                  className="w-4 h-4 rounded text-[#0F9D8A] focus:ring-[#0F9D8A] border-slate-300"
-                />
-              </label>
-
-              <label className="flex items-center justify-between py-3 cursor-pointer">
-                <div>
-                  <span className="text-xs font-bold text-slate-800 block">Abnormal AI Pre-Analysis Flags</span>
-                  <span className="text-[11px] text-slate-400">Immediate high-priority alert when a parameter falls outside clinical standard limits.</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={abnormalAlerts}
-                  onChange={(e) => setAbnormalAlerts(e.target.checked)}
-                  className="w-4 h-4 rounded text-[#0F9D8A] focus:ring-[#0F9D8A] border-slate-300"
-                />
-              </label>
+              {[
+                { label: 'Diagnostic Report Readiness Alerts', desc: 'In-app and configured alerts when a diagnostic report is updated.' },
+                { label: 'Appointment Reminders', desc: 'Reminders prior to scheduled consultations.' },
+                { label: 'Abnormal Flag Alerts', desc: 'High-priority notifications for flagged screening panels.' },
+              ].map((item) => (
+                <label key={item.label} className="flex items-center justify-between py-3 cursor-not-allowed">
+                  <div>
+                    <span className="text-xs font-bold text-slate-800 block">{item.label}</span>
+                    <span className="text-[11px] text-slate-400">{item.desc}</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled
+                    checked={false}
+                    readOnly
+                    className="w-4 h-4 rounded text-slate-300 border-slate-300 cursor-not-allowed"
+                  />
+                </label>
+              ))}
             </div>
           </div>
 
-          {/* Section 2: Clinical Units & Conventions */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+          {/* Section 2: Clinical Units & Conventions (Read-Only) */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4 opacity-65">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
               <Globe size={18} className="text-[#0F9D8A]" />
               <div>
                 <h2 className="text-sm font-bold text-slate-900 uppercase tracking-tight">
-                  Clinical Units & Measurement Conventions
+                  Clinical Units & Measurement Conventions (Fixed Standard)
                 </h2>
-                <p className="text-xs text-slate-500">Standard units used for telemetry charts and diagnostic panels.</p>
+                <p className="text-xs text-slate-500">Diagnostic values render in the units supplied by clinical APIs.</p>
               </div>
             </div>
 
@@ -121,71 +89,59 @@ const SettingsPage = () => {
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1.5">Blood Glucose Convention</label>
                 <select
-                  value={glucoseUnit}
-                  onChange={(e) => setGlucoseUnit(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0F9D8A]"
+                  disabled
+                  value="mg/dL"
+                  className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 cursor-not-allowed"
                 >
-                  <option value="mg/dL">mg/dL (Standard Indian/US Convention)</option>
-                  <option value="mmol/L">mmol/L (International Convention)</option>
+                  <option value="mg/dL">API-supplied unit (default mg/dL)</option>
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1.5">Weight / Mass Convention</label>
                 <select
-                  value={weightUnit}
-                  onChange={(e) => setWeightUnit(e.target.value)}
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#0F9D8A]"
+                  disabled
+                  value="kg"
+                  className="w-full p-2.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 cursor-not-allowed"
                 >
                   <option value="kg">Kilograms (kg)</option>
-                  <option value="lbs">Pounds (lbs)</option>
                 </select>
               </div>
             </div>
           </div>
 
-          {/* Section 3: Privacy & Hospital Data Sharing */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
+          {/* Section 3: Privacy & Hospital Data Sharing (Read-Only) */}
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4 opacity-65">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
               <Shield size={18} className="text-[#0F9D8A]" />
               <div>
                 <h2 className="text-sm font-bold text-slate-900 uppercase tracking-tight">
-                  Medical Record Privacy & Clinician Access
+                  Medical Record Privacy & Clinician Access (Unavailable)
                 </h2>
-                <p className="text-xs text-slate-500">Control permissions for electronic health record access.</p>
+                <p className="text-xs text-slate-500">Access permissions are enforced server-side by encounter/relationship policy.</p>
               </div>
             </div>
 
             <div className="divide-y divide-slate-100 space-y-1">
-              <label className="flex items-center justify-between py-3 cursor-pointer">
+              <label className="flex items-center justify-between py-3 cursor-not-allowed">
                 <div>
                   <span className="text-xs font-bold text-slate-800 block">Attending Physician EHR Access</span>
-                  <span className="text-[11px] text-slate-400">Authorize duty doctors to access prior laboratory reports and AI pre-analyses during consultation.</span>
+                  <span className="text-[11px] text-slate-400">Enforced server-side during active clinical care and assigned visits.</span>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={hospitalSharing}
-                  onChange={(e) => setHospitalSharing(e.target.checked)}
-                  className="w-4 h-4 rounded text-[#0F9D8A] focus:ring-[#0F9D8A] border-slate-300"
-                />
+                <input type="checkbox" disabled checked readOnly className="w-4 h-4 rounded border-slate-300 cursor-not-allowed" />
               </label>
 
-              <label className="flex items-center justify-between py-3 cursor-pointer">
+              <label className="flex items-center justify-between py-3 cursor-not-allowed">
                 <div>
                   <span className="text-xs font-bold text-slate-800 block">De-Identified Clinical Research</span>
-                  <span className="text-[11px] text-slate-400">Contribute anonymized parameters to improve hospital machine-learning risk models.</span>
+                  <span className="text-[11px] text-slate-400">Opt-in research consent storage is not configured.</span>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={researchConsent}
-                  onChange={(e) => setResearchConsent(e.target.checked)}
-                  className="w-4 h-4 rounded text-[#0F9D8A] focus:ring-[#0F9D8A] border-slate-300"
-                />
+                <input type="checkbox" disabled checked={false} readOnly className="w-4 h-4 rounded border-slate-300 cursor-not-allowed" />
               </label>
             </div>
           </div>
 
-          {/* Section 4: Authentication & Security */}
+          {/* Section 4: Authentication & Security (Active) */}
           <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
               <KeyRound size={18} className="text-[#0F9D8A]" />
@@ -200,29 +156,18 @@ const SettingsPage = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div>
                 <span className="font-bold text-slate-800 block">Portal Password</span>
-                <span className="text-slate-400">Password reset OTP verification via registered mobile number.</span>
+                <span className="text-slate-400">Password reset OTP verification via registered account flow.</span>
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/forgot-password')}
-                className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition-colors shrink-0"
+                className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-lg transition-colors shrink-0"
               >
                 Change Password
               </button>
             </div>
           </div>
-
-          {/* Save Button */}
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="submit"
-              className="px-5 py-2.5 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 shadow-xs"
-            >
-              <Save size={14} />
-              <span>Save Portal Preferences</span>
-            </button>
-          </div>
-        </form>
+        </div>
       </div>
     </div>
   );

@@ -4,9 +4,9 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Tuple, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import delete, select, func
+from sqlalchemy import delete, func
 
-from src.models import PasswordResetOTP
+from src.models import PasswordResetOTP, User
 
 logger = logging.getLogger("health_analyzer.otp_service")
 
@@ -26,18 +26,15 @@ class OTPService:
         return "".join(digits)
 
     @staticmethod
-    def cleanup_expired_otps(db: Session, email: Optional[str] = None):
-        """Clean up expired OTP records from database."""
-        now = datetime.now(timezone.utc)
-        try:
-            stmt = delete(PasswordResetOTP).where(PasswordResetOTP.expires_at < now)
-            if email:
-                stmt = stmt.where(PasswordResetOTP.email == email)
-            db.execute(stmt)
-            db.commit()
-        except Exception as e:
-            db.rollback()
-            logger.error(f"Error during OTP cleanup: {e}")
+    def matches_otp(stored_hash: str, submitted_code: str) -> bool:
+        return secrets.compare_digest(stored_hash, _hash_otp(submitted_code))
+
+    @staticmethod
+    def _lock_account(db: Session, email: str) -> bool:
+        return db.query(User.id).filter(
+            func.lower(func.btrim(User.email)) == email,
+            User.password_hash.is_not(None),
+        ).with_for_update().first() is not None
 
     @classmethod
     def create_otp_for_email(
@@ -49,56 +46,39 @@ class OTPService:
     ) -> Tuple[bool, str, Optional[str]]:
         """
         Generate and persist a new 6-digit OTP for email.
-        Enforces:
-        - Deletes any previous OTP for this email
-        - Rate limit: Max 3 OTP requests within 10 minutes
-        - Exactly 5 minutes expiration time
+        The account lock serializes resend, verification and final consumption.
+        Retain bounded history for the per-account 10-minute request limit.
         """
+        email = email.strip().lower()
         now = datetime.now(timezone.utc)
-        cls.cleanup_expired_otps(db, email)
-
-        # 1. Rate Limit Check: Max 3 OTP requests within 10 minutes
         ten_mins_ago = now - timedelta(minutes=10)
-        recent_count = db.query(func.count(PasswordResetOTP.id)).filter(
-            PasswordResetOTP.email == email,
-            PasswordResetOTP.created_at >= ten_mins_ago
-        ).scalar()
-
-        if recent_count and recent_count >= 3:
-            return False, "Maximum OTP request limit (3 requests in 10 minutes) reached. Please try again later.", None
-
-        # 2. Delete previous active OTP records for this email
         try:
-            db.execute(delete(PasswordResetOTP).where(PasswordResetOTP.email == email))
-            db.commit()
-        except Exception as e:
-            db.rollback()
-            logger.error(f"Error deleting old OTPs for {email}: {e}")
-
-        # 3. Generate new 6-digit OTP
-        otp_code = cls.generate_6digit_otp()
-        expires_at = now + timedelta(minutes=5)
-
-        otp_record = PasswordResetOTP(
-            email=email,
-            otp=_hash_otp(otp_code),
-            attempts=0,
-            verified=False,
-            created_at=now,
-            expires_at=expires_at,
-            ip_address=ip_address,
-            user_agent=user_agent
-        )
-
-        try:
+            if not cls._lock_account(db, email):
+                db.rollback()
+                return False, "Reset request unavailable", None
+            db.execute(delete(PasswordResetOTP).where(
+                PasswordResetOTP.email == email, PasswordResetOTP.created_at < ten_mins_ago
+            ))
+            recent_count = db.query(func.count(PasswordResetOTP.id)).filter(
+                PasswordResetOTP.email == email,
+                PasswordResetOTP.created_at >= ten_mins_ago
+            ).scalar()
+            if recent_count >= 3:
+                db.rollback()
+                return False, "Reset request limit reached", None
+            otp_code = cls.generate_6digit_otp()
+            otp_record = PasswordResetOTP(
+                email=email, otp=_hash_otp(otp_code), attempts=0, verified=False,
+                created_at=now, expires_at=now + timedelta(minutes=5),
+                ip_address=ip_address, user_agent=user_agent
+            )
             db.add(otp_record)
             db.commit()
-            db.refresh(otp_record)
-            logger.info(f"🔑 Generated new OTP for {email}, expires at {expires_at}")
+            logger.info("Generated password reset OTP")
             return True, "OTP Generated Successfully", otp_code
-        except Exception as e:
+        except Exception:
             db.rollback()
-            logger.error(f"Failed to save OTP to database: {e}")
+            logger.error("Failed to save OTP to database")
             return False, "Database error generating OTP", None
 
     @classmethod
@@ -111,14 +91,17 @@ class OTPService:
         - Attempts check (max 5 attempts)
         - Single-use validation
         """
+        email = email.strip().lower()
         now = datetime.now(timezone.utc)
-        cls.cleanup_expired_otps(db, email)
-
+        if not cls._lock_account(db, email):
+            db.rollback()
+            return False, "Invalid or Expired OTP"
         record = db.query(PasswordResetOTP).filter(
             PasswordResetOTP.email == email
-        ).order_by(PasswordResetOTP.id.desc()).first()
+        ).order_by(PasswordResetOTP.id.desc()).with_for_update().first()
 
         if not record:
+            db.rollback()
             return False, "Invalid or Expired OTP"
 
         # Check expiration time
@@ -126,23 +109,17 @@ class OTPService:
         if record_expires.tzinfo is None:
             record_expires = record_expires.replace(tzinfo=timezone.utc)
 
-        if now > record_expires:
-            db.delete(record)
-            db.commit()
+        if now >= record_expires:
+            db.rollback()
             return False, "OTP Expired"
 
         # Check maximum verification attempts limit (max 5)
         if record.attempts >= 5:
-            db.delete(record)
-            db.commit()
+            db.rollback()
             return False, "Maximum OTP verification attempts exceeded. Please request a new OTP."
 
-        # Verify OTP value timing-safely against hash (or legacy plaintext)
-        cleaned_input = input_otp.strip()
-        expected_hash = record.otp
-        input_hash = _hash_otp(cleaned_input)
-
-        is_valid = secrets.compare_digest(expected_hash, input_hash) or secrets.compare_digest(expected_hash, cleaned_input)
+        # Verify only the stored hash, using a timing-safe comparison.
+        is_valid = cls.matches_otp(record.otp, input_otp.strip())
 
         if not is_valid:
             record.attempts += 1
@@ -150,25 +127,12 @@ class OTPService:
             remaining = 5 - record.attempts
             if remaining > 0:
                 return False, f"Invalid OTP. {remaining} attempt(s) remaining."
-            else:
-                db.delete(record)
-                db.commit()
-                return False, "Invalid OTP. Limit exceeded."
+            return False, "Invalid OTP. Limit exceeded."
 
         # Success! Mark verified
         record.verified = True
         db.commit()
-        logger.info(f"✅ OTP verified successfully for {email}")
+        logger.info("Password reset OTP verified")
         return True, "OTP Verified"
-
-    @classmethod
-    def delete_otp_for_email(cls, db: Session, email: str):
-        """Remove OTP record upon completion of password reset."""
-        try:
-            db.execute(delete(PasswordResetOTP).where(PasswordResetOTP.email == email))
-            db.commit()
-        except Exception as e:
-            db.rollback()
-            logger.error(f"Failed to delete OTP for {email}: {e}")
 
 otp_service = OTPService()

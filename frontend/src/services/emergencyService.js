@@ -5,8 +5,18 @@ export const triggerEmergency = async (emergencyData = {}) => {
   return response.data;
 };
 
+export const getMyEmergencies = async () => {
+  const response = await api.get('/emergency/my');
+  return response.data;
+};
+
 export const getEmergencyQueue = async () => {
   const response = await api.get('/emergency/queue');
+  return response.data;
+};
+
+export const getEmergencyClinicians = async () => {
+  const response = await api.get('/emergency/clinicians');
   return response.data;
 };
 

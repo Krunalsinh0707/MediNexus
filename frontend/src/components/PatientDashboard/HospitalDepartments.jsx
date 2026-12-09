@@ -2,32 +2,34 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 
+const DEFAULT_DEPARTMENTS = [
+  { name: 'Cardiology', slug: 'cardiology' },
+  { name: 'Oncology', slug: 'oncology' },
+  { name: 'Orthopedics', slug: 'orthopedics' },
+  { name: 'Neurology', slug: 'neurology' },
+  { name: 'Pulmonology', slug: 'pulmonology' },
+  { name: 'Endocrinology', slug: 'endocrinology' },
+];
+
 const HospitalDepartments = ({ departments = [] }) => {
   const navigate = useNavigate();
 
-  // Standard departments fallback if backend returns fewer than 6
-  const displayDepartments = React.useMemo(() => {
-    if (departments && departments.length >= 6) {
-      return departments.slice(0, 6);
-    }
-    const defaultDepts = [
-      { name: 'Cardiology', slug: 'cardiology' },
-      { name: 'Oncology', slug: 'oncology' },
-      { name: 'Orthopedics', slug: 'orthopedics' },
-      { name: 'Neurology', slug: 'neurology' },
-      { name: 'Pulmonology', slug: 'pulmonology' },
-      { name: 'Endocrinology', slug: 'endocrinology' },
-    ];
-    if (!departments || departments.length === 0) return defaultDepts;
-    const merged = [...departments];
-    for (const d of defaultDepts) {
+  const sourceList = Array.isArray(departments) ? departments : [];
+  let displayDepartments;
+  if (sourceList.length >= 6) {
+    displayDepartments = sourceList.slice(0, 6);
+  } else if (sourceList.length === 0) {
+    displayDepartments = DEFAULT_DEPARTMENTS;
+  } else {
+    const merged = [...sourceList];
+    for (const d of DEFAULT_DEPARTMENTS) {
       if (merged.length >= 6) break;
-      if (!merged.some(m => m.name.toLowerCase() === d.name.toLowerCase())) {
+      if (!merged.some((m) => (m.name || '').toLowerCase() === d.name.toLowerCase())) {
         merged.push(d);
       }
     }
-    return merged.slice(0, 6);
-  }, [departments]);
+    displayDepartments = merged.slice(0, 6);
+  }
 
   return (
     <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-2xs mb-6">
@@ -46,10 +48,11 @@ const HospitalDepartments = ({ departments = [] }) => {
         {displayDepartments.map((dept, idx) => {
           const slug = dept.slug || dept.name.toLowerCase().replace(/\s+/g, '-');
           return (
-            <div
-              key={dept.id || idx}
+            <button
+              type="button"
+              key={dept.id || slug || idx}
               onClick={() => navigate(`/departments/${slug}`)}
-              className="p-3 rounded-xl border border-slate-100 hover:border-teal-200 hover:bg-[#F0FDFA]/40 transition-all cursor-pointer group"
+              className="w-full text-left p-3 rounded-xl border border-slate-100 hover:border-teal-200 hover:bg-[#F0FDFA]/40 transition-all cursor-pointer group"
             >
               <h4 className="text-xs font-bold text-slate-900 truncate group-hover:text-[#0D9488] transition-colors">
                 {dept.name}
@@ -58,7 +61,7 @@ const HospitalDepartments = ({ departments = [] }) => {
                 <span>View specialty</span>
                 <ChevronRight size={10} className="transition-transform group-hover:translate-x-0.5" />
               </p>
-            </div>
+            </button>
           );
         })}
       </div>

@@ -180,11 +180,6 @@ const DoctorsPage = () => {
                         <Award size={13} className="text-slate-400" />
                         <span>{credentials.summaryText}</span>
                       </div>
-                      {doc.license_number && (
-                        <div className="text-[11px] text-slate-400 font-mono">
-                          Reg ID: {doc.license_number}
-                        </div>
-                      )}
                     </div>
                   </div>
 

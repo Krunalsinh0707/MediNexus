@@ -1,20 +1,28 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { FileText, Upload, ArrowLeft, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
 import DepartmentSelectDrawer from '../../components/DepartmentSelectDrawer';
 import ReportProcessingUI from '../../components/ReportProcessingUI';
 import { uploadReportFile } from '../../services/medicalReportsService';
 import { useNavigate, useLocation } from 'react-router-dom';
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+function initialDepartmentFromState(state) {
+  if (!state?.departmentSlug) return null;
+  const slug = state.departmentSlug;
+  const name = state.departmentName || (slug.charAt(0).toUpperCase() + slug.slice(1));
+  return { slug, name };
+}
+
 const OwnReportFlow = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const initialDept = initialDepartmentFromState(location.state);
 
-  // Workflow states:
-  // 'SELECT_DEPT' -> 'UPLOAD_UI' -> 'PROCESSING' -> 'RESULT'
-  const [step, setStep] = useState('SELECT_DEPT');
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [selectedDept, setSelectedDept] = useState(null);
+  // Workflow states: 'SELECT_DEPT' -> 'UPLOAD_UI' -> 'PROCESSING' -> 'RESULT'
+  const [step, setStep] = useState(initialDept ? 'UPLOAD_UI' : 'SELECT_DEPT');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(!initialDept);
+  const [selectedDept, setSelectedDept] = useState(initialDept);
 
   // File upload state
   const [file, setFile] = useState(null);
@@ -23,49 +31,67 @@ const OwnReportFlow = () => {
   // Extraction Result state
   const [extractedParams, setExtractedParams] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const timersRef = useRef([]);
 
-  useEffect(() => {
-    // If coming with pre-selected department
-    if (location.state?.departmentSlug) {
-      const slug = location.state.departmentSlug;
-      const deptName = location.state.departmentName || (slug.charAt(0).toUpperCase() + slug.slice(1));
-      setSelectedDept({ slug, name: deptName });
-      setIsDrawerOpen(false);
-      setStep('UPLOAD_UI');
-    } else {
-      setIsDrawerOpen(true);
-    }
-  }, [location]);
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((id) => clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  useEffect(() => () => clearTimers(), [clearTimers]);
 
   const handleDepartmentSelected = (dept) => {
     setSelectedDept(dept);
     setStep('UPLOAD_UI');
   };
 
+  const handleFileChange = (selectedFile) => {
+    if (!selectedFile) {
+      setFile(null);
+      return;
+    }
+    if (selectedFile.size > MAX_UPLOAD_BYTES) {
+      setFile(null);
+      setErrorMessage('File size exceeds the 10 MB upload limit.');
+      return;
+    }
+    setErrorMessage('');
+    setFile(selectedFile);
+  };
+
   const handleFileUpload = async (e) => {
     e.preventDefault();
     if (!file) return;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setErrorMessage('File size exceeds the 10 MB upload limit.');
+      return;
+    }
 
+    clearTimers();
     setStep('PROCESSING');
     setProcessingStep(1);
     setErrorMessage('');
 
+    const stepDelays = [
+      [2, 500],
+      [3, 1000],
+      [4, 1500],
+    ];
+    timersRef.current = stepDelays.map(([stepNumber, delay]) =>
+      setTimeout(() => setProcessingStep(stepNumber), delay)
+    );
+
     try {
-      setTimeout(() => setProcessingStep(2), 800);
-      setTimeout(() => setProcessingStep(3), 1600);
-      setTimeout(() => setProcessingStep(4), 2400);
-      setTimeout(() => setProcessingStep(5), 3200);
-
       const response = await uploadReportFile(file, `External ${selectedDept?.name || 'Medical'} Report`);
-
-      setTimeout(() => {
-        setProcessingStep(6);
-        setExtractedParams(response.extracted_parameters || {});
-        setStep('RESULT');
-      }, 3800);
+      clearTimers();
+      setProcessingStep(6);
+      setExtractedParams(response.extracted_parameters || {});
+      setStep('RESULT');
     } catch (err) {
-      console.error("Upload error:", err);
-      setErrorMessage("Failed to process report file. Please verify the document format.");
+      clearTimers();
+      console.error('Upload error:', err);
+      const detail = err?.response?.data?.detail;
+      setErrorMessage(typeof detail === 'string' && detail.trim() ? detail : 'Failed to process report file. Please verify the document format.');
       setStep('UPLOAD_UI');
     }
   };
@@ -130,9 +156,7 @@ const OwnReportFlow = () => {
 
       {/* STEP 2: UPLOAD REPORT UI */}
       {step === 'UPLOAD_UI' && (
-        <motion.div
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
+        <div
           className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm space-y-6 max-w-2xl mx-auto"
         >
           <div className="text-center space-y-1">
@@ -151,7 +175,7 @@ const OwnReportFlow = () => {
               <input
                 type="file"
                 accept=".pdf,image/*"
-                onChange={(e) => setFile(e.target.files[0])}
+                onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
                 className="mt-4 block w-full text-xs text-slate-500 file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-teal-50 file:text-[#0F9D8A] hover:file:bg-teal-100"
                 required
               />
@@ -196,7 +220,7 @@ const OwnReportFlow = () => {
               </button>
             </div>
           </form>
-        </motion.div>
+        </div>
       )}
 
       {/* STEP 3: PROCESSING STATUS */}
@@ -206,9 +230,7 @@ const OwnReportFlow = () => {
 
       {/* STEP 4: FINAL RESULT */}
       {step === 'RESULT' && (
-        <motion.div
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
+        <div
           className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm space-y-6 max-w-2xl mx-auto"
         >
           <div className="text-center space-y-2">
@@ -257,7 +279,7 @@ const OwnReportFlow = () => {
               Upload Another
             </button>
           </div>
-        </motion.div>
+        </div>
       )}
     </div>
   );

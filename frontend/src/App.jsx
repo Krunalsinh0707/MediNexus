@@ -30,6 +30,7 @@ const PatientDashboard = lazy(() => import('./pages/patient/PatientDashboard'));
 const MyReports = lazy(() => import('./pages/patient/MyReports'));
 const Appointments = lazy(() => import('./pages/patient/Appointments'));
 const EmergencyPage = lazy(() => import('./pages/patient/EmergencyPage'));
+const EmergencyQueue = lazy(() => import('./pages/doctor/EmergencyQueue'));
 const DoctorDashboard = lazy(() => import('./pages/doctor/DoctorDashboard'));
 const DoctorReports = lazy(() => import('./pages/doctor/DoctorReports'));
 const DoctorAppointments = lazy(() => import('./pages/doctor/DoctorAppointments'));
@@ -153,6 +154,16 @@ const CommonProtectedRoute = ({ children }) => {
   return children;
 };
 
+const EmergencyStaffProtectedRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/doctor/login" replace />;
+  if (!['doctor', 'emergency_doctor', 'admin', 'hospital_admin'].includes((user.role || '').toLowerCase())) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return children;
+};
+
 const DashboardLayout = ({ children }) => {
   const { user } = useAuth();
   const location = useLocation();
@@ -267,7 +278,8 @@ function App() {
               {/* Shared Clinical & Account Services */}
               <Route path="/departments" element={<CommonProtectedRoute><DashboardLayout><DepartmentsPage /></DashboardLayout></CommonProtectedRoute>} />
               <Route path="/departments/:deptSlug" element={<CommonProtectedRoute><DashboardLayout><DepartmentsPage /></DashboardLayout></CommonProtectedRoute>} />
-              <Route path="/emergency" element={<CommonProtectedRoute><DashboardLayout><EmergencyPage /></DashboardLayout></CommonProtectedRoute>} />
+              <Route path="/emergency" element={<PatientProtectedRoute><DashboardLayout><EmergencyPage /></DashboardLayout></PatientProtectedRoute>} />
+              <Route path="/emergency/queue" element={<EmergencyStaffProtectedRoute><DashboardLayout><EmergencyQueue /></DashboardLayout></EmergencyStaffProtectedRoute>} />
               <Route path="/profile" element={<CommonProtectedRoute><DashboardLayout><Profile /></DashboardLayout></CommonProtectedRoute>} />
               <Route path="/settings" element={<CommonProtectedRoute><DashboardLayout><SettingsPage /></DashboardLayout></CommonProtectedRoute>} />
 

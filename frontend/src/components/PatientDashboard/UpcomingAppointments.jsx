@@ -2,7 +2,7 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Calendar, Plus, Clock } from 'lucide-react';
 
-const UpcomingAppointments = ({ appointments = [], onCancelAppointment }) => {
+const UpcomingAppointments = ({ appointments = [] }) => {
   const navigate = useNavigate();
 
   // Helper to extract month and day for the square badge

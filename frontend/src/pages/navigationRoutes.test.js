@@ -11,4 +11,7 @@ test('operations sidebar links to administrator routes rather than patient-only 
   assert.match(app, /path="\/admin\/\*" element=\{<AdminProtectedRoute>/);
   assert.match(admin, /path="\/dashboard" element=\{<AdminOverview/);
   assert.match(admin, /path="\/patients" element=\{<PatientDirectory/);
+  assert.equal(/\/ml-studio/.test(sidebar), false);
+  assert.match(sidebar, /path: '\/admin\/registry', name: 'Patient Registry'/);
+  assert.match(sidebar, /path: '\/admin\/encounters', name: 'Encounter Queue'/);
 });

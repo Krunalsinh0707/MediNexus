@@ -63,6 +63,17 @@ Thumbs.db
 chroma_db/
 backend/chroma_db/
 
+# ML weights and serialized models require provenance and redistribution review.
+*.pkl
+*.joblib
+*.onnx
+*.pt
+*.pth
+*.h5
+*.keras
+*.safetensors
+*.ckpt
+
 # =========================
 # Graphify generated output
 # =========================

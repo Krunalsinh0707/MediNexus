@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { FileText, Cpu, CheckCircle2, AlertTriangle, XCircle, Edit3, ShieldCheck } from 'lucide-react';
+import { FileText, CheckCircle2, ShieldCheck, RefreshCw } from 'lucide-react';
 import { getReportsPendingReview, submitDoctorReview } from '../../services/medicalReportsService';
 import AIAnalysisCard from '../../components/AIAnalysisCard';
 import { clinicalWriteError } from '../clinicalWriteErrors';
@@ -9,11 +8,12 @@ import { clinicalWriteError } from '../clinicalWriteErrors';
 const DoctorReports = () => {
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [selectedReport, setSelectedReport] = useState(null);
   const [reviewStatus, setReviewStatus] = useState('APPROVED');
   const [clinicalNotes, setClinicalNotes] = useState('');
   const [finalAssessment, setFinalAssessment] = useState('');
-  const [message, setMessage] = useState('');
+  const [banner, setBanner] = useState(null);
 
   useEffect(() => {
     fetchQueue();
@@ -26,7 +26,7 @@ const DoctorReports = () => {
       setReports(data || []);
     } catch (err) {
       console.error(err);
-      setMessage(clinicalWriteError(err, 'review'));
+      setBanner({ type: 'error', text: clinicalWriteError(err, 'review') });
       setReports([]);
     } finally {
       setLoading(false);
@@ -35,39 +35,64 @@ const DoctorReports = () => {
 
   const handleReviewSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedReport) return;
+    if (!selectedReport || submitting) return;
 
+    setSubmitting(true);
+    setBanner(null);
     try {
       await submitDoctorReview(selectedReport.id, {
         review_status: reviewStatus,
-        clinical_notes: clinicalNotes,
-        final_assessment: finalAssessment
+        clinical_notes: clinicalNotes.trim(),
+        final_assessment: finalAssessment.trim(),
       });
 
-      setMessage(`Report #${selectedReport.id} successfully finalized with status: ${reviewStatus}`);
+      setBanner({
+        type: 'success',
+        text: `Report #${selectedReport.id} successfully finalized with status: ${reviewStatus}`,
+      });
       setSelectedReport(null);
       setClinicalNotes('');
       setFinalAssessment('');
       fetchQueue();
     } catch (err) {
       console.error(err);
-      setMessage(clinicalWriteError(err, 'review'));
+      setBanner({ type: 'error', text: clinicalWriteError(err, 'review') });
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-8">
-      <div>
-        <h1 className="text-2xl font-black text-slate-900 tracking-tight uppercase">DOCTOR CLINICAL DECISION SUPPORT & REVIEW</h1>
-        <p className="text-xs font-semibold text-slate-500 mt-1">
-          Review extracted diagnostic parameters and AI pre-analysis. Authorize, modify, or reject AI findings before final medical record entry.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight uppercase">DOCTOR CLINICAL DECISION SUPPORT & REVIEW</h1>
+          <p className="text-xs font-semibold text-slate-500 mt-1">
+            Review extracted diagnostic parameters and AI pre-analysis. Authorize, modify, or reject AI findings before final medical record entry.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={fetchQueue}
+          disabled={loading}
+          className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold disabled:opacity-50 self-start"
+        >
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+          <span>{loading ? 'Refreshing...' : 'Refresh Queue'}</span>
+        </button>
       </div>
 
-      {message && (
-        <div className="p-4 bg-teal-50 border border-teal-200 text-teal-800 font-bold text-xs rounded-xl flex items-center justify-between">
-          <span>{message}</span>
-          <button onClick={() => setMessage('')} className="text-teal-600">✕</button>
+      {banner && (
+        <div
+          role={banner.type === 'error' ? 'alert' : 'status'}
+          className={`p-4 font-bold text-xs rounded-xl flex items-center justify-between border ${
+            banner.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-teal-50 border-teal-200 text-teal-800'
+          }`}
+        >
+          <span>{banner.text}</span>
+          <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss banner" className="opacity-70 hover:opacity-100">✕</button>
         </div>
       )}
 
@@ -87,16 +112,17 @@ const DoctorReports = () => {
           ) : (
             <div className="space-y-3">
               {reports.map((r) => (
-                <div
+                <button
+                  type="button"
                   key={r.id}
                   onClick={() => {
                     setSelectedReport(r);
                     setClinicalNotes('');
                     setFinalAssessment(r.ai_analysis?.prediction ? `Confirmed: ${r.ai_analysis.prediction}` : '');
                   }}
-                  className={`p-4 rounded-2xl border transition-all cursor-pointer ${
-                    selectedReport?.id === r.id 
-                      ? 'bg-teal-50/60 border-teal-500 shadow-sm' 
+                  className={`w-full text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                    selectedReport?.id === r.id
+                      ? 'bg-teal-50/60 border-teal-500 shadow-sm'
                       : 'bg-slate-50 border-slate-200 hover:border-slate-300'
                   }`}
                 >
@@ -106,7 +132,7 @@ const DoctorReports = () => {
                   </div>
                   <h3 className="text-xs font-extrabold text-slate-900 mt-1">{r.report_title}</h3>
                   <p className="text-[10px] font-medium text-slate-500">Patient: {r.patient_name}</p>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -209,9 +235,10 @@ const DoctorReports = () => {
 
                 <button
                   type="submit"
-                  className="w-full py-3.5 bg-[#0F9D8A] hover:bg-teal-600 text-white font-black text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-teal-900/40"
+                  disabled={submitting}
+                  className="w-full py-3.5 bg-[#0F9D8A] hover:bg-teal-600 disabled:opacity-50 text-white font-black text-xs uppercase tracking-widest rounded-xl transition-all shadow-lg shadow-teal-900/40"
                 >
-                  [ Finalize Digital Medical Record ]
+                  {submitting ? '[ Finalizing Digital Record... ]' : '[ Finalize Digital Medical Record ]'}
                 </button>
               </form>
             </div>

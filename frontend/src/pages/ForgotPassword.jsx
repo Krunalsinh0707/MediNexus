@@ -1,13 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { Mail, AlertCircle, ArrowLeft, Send, CheckCircle2, ShieldPlus, Activity } from 'lucide-react';
+import { Mail, AlertCircle, ArrowLeft, Send, CheckCircle2, Activity } from 'lucide-react';
 import passwordResetService from '../services/passwordResetService';
+import { clearResetChallenge } from '../services/resetChallenge';
+import { extractApiErrorMessage } from './authFormUtils';
+
+const MotionDiv = motion.div;
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ text: '', type: '' });
+  const redirectTimerRef = useRef(null);
 
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -15,33 +20,46 @@ const ForgotPassword = () => {
   const backLoginUrl = portal === 'doctor' ? '/doctor/login' : portal === 'admin' ? '/admin/login' : '/patient/login';
   const portalLabel = portal === 'doctor' ? 'Doctor Portal' : portal === 'admin' ? 'Admin Portal' : 'Patient Portal';
 
+  useEffect(() => {
+    clearResetChallenge();
+    sessionStorage.removeItem('health_reset_otp');
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email) return;
+    if (loading) return;
+    const cleanEmail = email.trim();
+    clearResetChallenge();
+    if (!cleanEmail) {
+      setMessage({ text: 'Please enter your registered email address.', type: 'error' });
+      return;
+    }
 
     setLoading(true);
     setMessage({ text: '', type: '' });
 
     try {
-      const res = await passwordResetService.forgotPassword(email);
+      const res = await passwordResetService.forgotPassword(cleanEmail);
 
       if (res.success) {
-        setMessage({ text: res.message || 'OTP Sent Successfully! Redirecting...', type: 'success' });
-        
-        sessionStorage.setItem('health_reset_email', email.trim());
+        setMessage({ text: res.message || 'Verification request accepted. Proceeding to OTP verification...', type: 'success' });
 
-        setTimeout(() => {
+        sessionStorage.setItem('health_reset_email', cleanEmail);
+
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
           navigate(`/verify-otp?portal=${portal}`, {
-            state: { email: email.trim(), portal }
+            state: { email: cleanEmail, portal }
           });
         }, 1200);
       } else {
-        setMessage({ text: res.message || 'Email is not registered.', type: 'error' });
+        setMessage({ text: res.message || 'Unable to process reset request for this email.', type: 'error' });
       }
     } catch (err) {
-      const rawErr = err.response?.data?.message || err.response?.data?.detail || 'Failed to request OTP. Please try again.';
-      const errMsg = typeof rawErr === 'string' ? rawErr : (Array.isArray(rawErr) ? rawErr.map(e => e.msg).join(', ') : 'Request failed.');
-      setMessage({ text: errMsg, type: 'error' });
+      setMessage({ text: extractApiErrorMessage(err, 'Failed to request OTP. Please try again.'), type: 'error' });
     } finally {
       setLoading(false);
     }
@@ -52,7 +70,7 @@ const ForgotPassword = () => {
       {/* Radial Gradient Background */}
       <div className="absolute inset-0 pointer-events-none z-0 bg-[radial-gradient(circle_at_15%_50%,rgba(15,157,138,0.06)_0%,transparent_50%),radial-gradient(circle_at_85%_30%,rgba(14,165,233,0.06)_0%,transparent_50%)]" />
 
-      <motion.div 
+      <MotionDiv
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md relative z-10"
@@ -70,7 +88,8 @@ const ForgotPassword = () => {
         <div className="bg-white rounded-3xl p-8 shadow-xl border border-slate-100">
           <AnimatePresence>
             {message.text && (
-              <motion.div
+              <MotionDiv
+                role={message.type === 'error' ? 'alert' : 'status'}
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
@@ -86,37 +105,38 @@ const ForgotPassword = () => {
                   <AlertCircle size={18} className="shrink-0 mt-0.5" />
                 )}
                 <div>{message.text}</div>
-              </motion.div>
+              </MotionDiv>
             )}
           </AnimatePresence>
 
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6" noValidate>
             <p className="text-xs font-bold text-slate-500 leading-relaxed">
-              Enter your registered clinical email address. We will dispatch a 6-digit verification OTP code.
+              Enter your registered email address to request a 6-digit password reset OTP (requires configured backend email delivery).
             </p>
 
             <div className="space-y-2">
-              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Registered Email Address</label>
+              <label htmlFor="forgot-password-email" className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Registered Email Address</label>
               <div className="relative group">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0F9D8A] transition-colors" size={18} />
-                <input 
-                  type="email" 
-                  required 
-                  value={email} 
+                <input
+                  id="forgot-password-email"
+                  type="email"
+                  required
+                  value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl py-3 pl-11 pr-4 text-sm font-bold focus:outline-none focus:ring-4 focus:ring-teal-500/5 focus:border-[#0F9D8A] transition-all"
-                  placeholder="user@gmail.com"
+                  placeholder="user@example.com"
                 />
               </div>
             </div>
 
-            <button 
-              type="submit" 
-              disabled={loading || !email}
+            <button
+              type="submit"
+              disabled={loading || !email.trim()}
               className="w-full py-3.5 px-4 bg-[#0F9D8A] hover:bg-[#0d8272] text-white text-sm font-bold uppercase tracking-wider rounded-xl shadow-lg shadow-teal-500/20 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {loading ? (
-                <span>Sending OTP...</span>
+                <span>Requesting OTP...</span>
               ) : (
                 <>
                   <Send size={16} />
@@ -132,7 +152,7 @@ const ForgotPassword = () => {
             </Link>
           </div>
         </div>
-      </motion.div>
+      </MotionDiv>
     </div>
   );
 };

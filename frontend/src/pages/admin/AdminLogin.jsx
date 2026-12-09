@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Shield, Lock, Eye, EyeOff, AlertCircle, ArrowRight, Terminal } from 'lucide-react';
+import { Shield, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowRight, Terminal } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
-import mainLogo from '../../assets/logo.png';
+import { extractApiErrorMessage } from '../authFormUtils';
+
+const MotionDiv = motion.div;
 
 const AdminLogin = () => {
   const [identifier, setIdentifier] = useState('');
@@ -16,9 +18,12 @@ const AdminLogin = () => {
   const { login } = useAuth();
   const { showNotification } = useNotification();
   const navigate = useNavigate();
+  const location = useLocation();
+  const statusMessage = location.state?.message || '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
 
     const cleanId = identifier.trim();
@@ -44,12 +49,8 @@ const AdminLogin = () => {
         setError(err.message);
       } else if (err.response && err.response.status === 401) {
         setError('Admin email/username or password is incorrect.');
-      } else if (err.response && err.response.status >= 500) {
-        setError('System authentication service is currently unavailable.');
-      } else if (err.message && err.message.includes('Network Error')) {
-        setError('Unable to connect to the administration server.');
       } else {
-        setError(err.message || 'Authentication failed. Please verify administrative credentials.');
+        setError(extractApiErrorMessage(err, 'Authentication failed. Please verify administrative credentials.'));
       }
     } finally {
       setIsLoading(false);
@@ -80,7 +81,7 @@ const AdminLogin = () => {
 
       {/* Main Admin Console Card */}
       <main className="max-w-md w-full mx-auto my-auto relative z-10">
-        <motion.div
+        <MotionDiv
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
@@ -95,9 +96,16 @@ const AdminLogin = () => {
             <p className="text-xs font-medium text-slate-400 mt-1">Authorized administrator access for hospital infrastructure</p>
           </div>
 
+          {statusMessage && !error && (
+            <div className="mb-6 p-4 rounded-2xl bg-indigo-950/50 border border-indigo-700/50 flex items-start gap-3 text-indigo-200 text-xs font-semibold leading-relaxed" role="status">
+              <CheckCircle2 size={18} className="shrink-0 mt-0.5 text-indigo-300" />
+              <div>{statusMessage}</div>
+            </div>
+          )}
+
           <AnimatePresence>
             {error && (
-              <motion.div
+              <MotionDiv
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
@@ -106,7 +114,7 @@ const AdminLogin = () => {
               >
                 <AlertCircle size={18} className="shrink-0 mt-0.5 text-rose-400" />
                 <div>{error}</div>
-              </motion.div>
+              </MotionDiv>
             )}
           </AnimatePresence>
 
@@ -136,7 +144,7 @@ const AdminLogin = () => {
             {/* Password Field */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label htmlFor="admin-password" block className="text-xs font-bold text-slate-300">
+                <label htmlFor="admin-password" className="text-xs font-bold text-slate-300">
                   Password
                 </label>
                 <Link
@@ -196,7 +204,7 @@ const AdminLogin = () => {
             <Lock size={13} className="text-indigo-400" />
             <span>Administrative access only. All sessions logged.</span>
           </div>
-        </motion.div>
+        </MotionDiv>
 
         {/* Secondary Portal Links */}
         <div className="mt-6 text-center">

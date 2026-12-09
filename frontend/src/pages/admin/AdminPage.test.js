@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { parseSync } from '@babel/core';
+import {
+  deriveAdminAlerts,
+  deriveAdminSummaryCounts,
+  deriveRiskDistribution,
+  formatAuditLogsCsv,
+  normalizeRiskLevel,
+} from './adminViewModel.js';
 
 test('administrator encounter navigation imports the icon it renders', () => {
   const source = readFileSync(new URL('../AdminPage.jsx', import.meta.url), 'utf8');
@@ -12,4 +19,43 @@ test('administrator encounter navigation imports the icon it renders', () => {
   assert.ok(iconImport.specifiers.some(node => node.imported?.name === 'Calendar'),
     'Encounter Queue renders Calendar for administrators; an undefined icon blanks the page');
   assert.match(source, /<Calendar\s+size=\{18\}/);
+});
+
+test('adminViewModel never fabricates trends or defaults missing risk levels to Low', () => {
+  assert.equal(normalizeRiskLevel(null), 'Unspecified');
+  assert.equal(normalizeRiskLevel(''), 'Unspecified');
+  assert.equal(normalizeRiskLevel('High'), 'High');
+  assert.equal(normalizeRiskLevel('medium'), 'Moderate');
+
+  const errorCounts = deriveAdminSummaryCounts([], { loading: false, error: 'Failed' });
+  assert.equal(errorCounts.ready, false);
+  assert.equal(errorCounts.totalPatients, null);
+
+  const dist = deriveRiskDistribution([
+    { id: 1, latest_risk_level: 'High' },
+    { id: 2, latest_risk_level: null },
+  ]);
+  assert.equal(dist.high, 1);
+  assert.equal(dist.low, 0);
+  assert.equal(dist.unspecified, 1);
+  assert.equal(dist.highPct, 50);
+
+  const alerts = deriveAdminAlerts([
+    { id: 7, full_name: 'Patient A', has_heart: true, history: [{ created_at: '2026-12-01T10:00:00Z' }] },
+  ]);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].severity, 'Critical');
+  assert.equal(alerts[0].recordedAt, '2026-12-01T10:00:00Z');
+});
+
+test('formatAuditLogsCsv quotes fields and neutralizes formula prefixes', () => {
+  const csv = formatAuditLogsCsv([
+    { user: 'Admin', action: '=CMD("calc"), Updated "record"', time: '10:00 AM', status: 'Success' },
+  ]);
+  assert.equal(csv.includes('"\'=CMD(""calc""), Updated ""record"""'), true);
+});
+
+test('AdminPage removes hardcoded mock arrays and fake latency telemetry', () => {
+  const source = readFileSync(new URL('../AdminPage.jsx', import.meta.url), 'utf8');
+  assert.equal(/MOCK_ALERTS|MOCK_LOGS|MOCK_MODELS|142 req\/min|99\.8%/.test(source), false);
 });

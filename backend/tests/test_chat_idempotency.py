@@ -66,7 +66,8 @@ class FakeDB:
     def commit(self):
         self.commits += 1
         for row in self.pending:
-            self.rows[(row.actor_user_id, row.operation_type, row.key)] = row
+            if isinstance(row, ClinicalChatOperation):
+                self.rows[(row.actor_user_id, row.operation_type, row.key)] = row
         self.pending.clear()
         if self.fail_after_commit:
             self.fail_after_commit = False

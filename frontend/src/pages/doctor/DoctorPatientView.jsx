@@ -1,22 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { 
-  User, Calendar, FileText, Activity, ShieldCheck, 
-  MessageSquare, Send, PlusCircle, AlertTriangle, CheckCircle2, 
-  Clock, Heart, Droplets, ChevronLeft, Phone, Mail, Stethoscope
+import {
+  User, Calendar, FileText, Activity, ShieldCheck,
+  MessageSquare, Send, PlusCircle, AlertTriangle, CheckCircle2,
+  Clock, Heart, Droplets, ChevronLeft, Phone, Mail, Stethoscope, RefreshCw
 } from 'lucide-react';
 import { getPatientClinicalSummary, getConversationWithPatient, sendMessageToPatient, getDoctorProfile } from '../../services/hospitalService';
 import { getPatientReports, createHospitalReport } from '../../services/medicalReportsService';
 import AIAnalysisCard from '../../components/AIAnalysisCard';
-import { useAuth } from '../../context/AuthContext';
 import EncounterHistory from './EncounterHistory';
 import MedicalHistoryTimeline from '../../components/MedicalHistoryTimeline';
 import { clinicalWriteError } from '../clinicalWriteErrors';
+import {
+  EMPTY_REPORT_PARAMETERS,
+  validateAndBuildHospitalReportPayload,
+} from './doctorPatientViewModel';
 
 const DoctorPatientView = () => {
   const { patientId } = useParams();
-  const { user } = useAuth();
 
   const [patient, setPatient] = useState(null);
   const [doctorProfile, setDoctorProfile] = useState(null);
@@ -36,15 +37,20 @@ const DoctorPatientView = () => {
   const [reportTitle, setReportTitle] = useState('');
   const [reportType, setReportType] = useState('Laboratory & Clinical Report');
   const [reportFindings, setReportFindings] = useState('');
-  const [reportParams, setReportParams] = useState({ glucose: '110', blood_pressure: '120/80' });
+  const [reportParams, setReportParams] = useState(EMPTY_REPORT_PARAMETERS);
   const [submittingReport, setSubmittingReport] = useState(false);
   const [reportStatusMsg, setReportStatusMsg] = useState(null);
+  const tabRedirectTimerRef = useRef(null);
 
   useEffect(() => {
-    loadAllPatientData();
-  }, [patientId]);
+    return () => {
+      if (tabRedirectTimerRef.current) {
+        clearTimeout(tabRedirectTimerRef.current);
+      }
+    };
+  }, []);
 
-  const loadAllPatientData = async () => {
+  const loadAllPatientData = useCallback(async () => {
     setLoading(true);
     setChartError('');
     setSectionError('');
@@ -63,8 +69,8 @@ const DoctorPatientView = () => {
         setReports(repData.status === 'fulfilled' ? repData.value || [] : []);
         setMessages(msgData.status === 'fulfilled' ? msgData.value || [] : []);
         setDoctorProfile(docData.status === 'fulfilled' ? docData.value : null);
-        if (repData.status === 'rejected' || msgData.status === 'rejected') {
-          setSectionError('Some clinical sections could not be loaded. Refresh the chart before relying on them.');
+        if (repData.status === 'rejected' || msgData.status === 'rejected' || docData.status === 'rejected') {
+          setSectionError('Some clinical sections or clinician profile details could not be loaded. Refresh the chart before relying on them.');
         }
       }
     } catch (err) {
@@ -76,18 +82,26 @@ const DoctorPatientView = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [patientId]);
+
+  useEffect(() => {
+    loadAllPatientData();
+  }, [loadAllPatientData]);
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!newMessage.trim() || !doctorProfile) return;
+    if (sendingMessage || !newMessage.trim()) return;
+    if (!doctorProfile?.id) {
+      setMessageError('Doctor profile unavailable. Reload the chart before sending a message.');
+      return;
+    }
 
     setSendingMessage(true);
     setMessageError('');
     try {
       await sendMessageToPatient({
         doctor_id: doctorProfile.id,
-        patient_id: parseInt(patientId),
+        patient_id: Number.parseInt(patientId, 10),
         message: newMessage.trim()
       });
       setNewMessage('');
@@ -103,27 +117,36 @@ const DoctorPatientView = () => {
 
   const handleCreateHospitalReport = async (e) => {
     e.preventDefault();
-    if (!reportTitle || !reportFindings || !doctorProfile) return;
+    if (submittingReport) return;
+
+    const validation = validateAndBuildHospitalReportPayload({
+      patientId,
+      doctorProfile,
+      reportTitle,
+      reportType,
+      reportFindings,
+      reportParams,
+    });
+    if (!validation.ok) {
+      setReportStatusMsg({ type: 'error', text: validation.error });
+      return;
+    }
 
     setSubmittingReport(true);
     setReportStatusMsg(null);
     try {
-      await createHospitalReport({
-        patient_id: parseInt(patientId),
-        department_id: doctorProfile.department_id || 1,
-        report_title: reportTitle,
-        report_type: reportType,
-        findings: reportFindings,
-        parameters: reportParams
-      });
+      await createHospitalReport(validation.payload);
 
       setReportStatusMsg({ type: 'success', text: 'Hospital medical report generated and signed successfully.' });
       setReportTitle('');
       setReportFindings('');
-      // Reload reports
+      setReportParams(EMPTY_REPORT_PARAMETERS);
       const updatedReports = await getPatientReports(patientId);
       setReports(updatedReports || []);
-      setTimeout(() => setActiveTab('reports'), 1500);
+      if (tabRedirectTimerRef.current) {
+        clearTimeout(tabRedirectTimerRef.current);
+      }
+      tabRedirectTimerRef.current = setTimeout(() => setActiveTab('reports'), 1500);
     } catch (err) {
       console.error('Failed to create hospital report:', err);
       setReportStatusMsg({ type: 'error', text: clinicalWriteError(err, 'report') });
@@ -147,9 +170,18 @@ const DoctorPatientView = () => {
         <AlertTriangle size={36} className="text-amber-500 mx-auto" />
         <h2 className="text-lg font-bold text-slate-800">Patient Chart Not Found</h2>
         <p className="text-xs text-slate-500">{chartError || 'Patient chart is unavailable.'}</p>
-        <Link to="/doctor/appointments" className="inline-block px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold">
-          ← Return to Appointments Roster
-        </Link>
+        <div className="flex items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={loadAllPatientData}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F9D8A] text-white rounded-xl text-xs font-bold"
+          >
+            <RefreshCw size={14} /> Retry
+          </button>
+          <Link to="/doctor/appointments" className="inline-block px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold">
+            ← Return to Appointments Roster
+          </Link>
+        </div>
       </div>
     );
   }
@@ -162,7 +194,14 @@ const DoctorPatientView = () => {
   return (
     <div className="p-5 md:p-8 max-w-7xl mx-auto space-y-6">
       {!hasClinicalAccess && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Preparation access for a confirmed appointment. Clinical history and report actions become available only during an assigned active visit.</p>}
-      {sectionError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{sectionError}</p>}
+      {sectionError && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 flex items-center justify-between gap-3">
+          <span>{sectionError}</span>
+          <button type="button" onClick={loadAllPatientData} className="shrink-0 font-bold underline text-xs">
+            Retry Chart
+          </button>
+        </div>
+      )}
       {/* Navigation breadcrumb */}
       <div className="flex items-center justify-between">
         <Link 
@@ -496,17 +535,21 @@ const DoctorPatientView = () => {
           </div>
 
           {reportStatusMsg && (
-            <div className={`p-3 rounded-xl text-xs font-bold ${
-              reportStatusMsg.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'
-            }`}>
+            <div
+              role={reportStatusMsg.type === 'error' ? 'alert' : 'status'}
+              className={`p-3 rounded-xl text-xs font-bold ${
+                reportStatusMsg.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'
+              }`}
+            >
               {reportStatusMsg.text}
             </div>
           )}
 
           <form onSubmit={handleCreateHospitalReport} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Report Title</label>
+              <label htmlFor="hospital-report-title" className="block text-xs font-bold text-slate-700 mb-1">Report Title</label>
               <input
+                id="hospital-report-title"
                 type="text"
                 required
                 value={reportTitle}
@@ -516,10 +559,11 @@ const DoctorPatientView = () => {
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Report Category</label>
+                <label htmlFor="hospital-report-type" className="block text-xs font-bold text-slate-700 mb-1">Report Category</label>
                 <select
+                  id="hospital-report-type"
                   value={reportType}
                   onChange={(e) => setReportType(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-[#0F9D8A]"
@@ -532,22 +576,37 @@ const DoctorPatientView = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Fasting Glucose (mg/dL)</label>
+                <label htmlFor="hospital-report-glucose" className="block text-xs font-bold text-slate-700 mb-1">Fasting Glucose (mg/dL, optional)</label>
                 <input
+                  id="hospital-report-glucose"
                   type="text"
-                  value={reportParams.glucose || ''}
+                  inputMode="decimal"
+                  value={reportParams.glucose}
                   onChange={(e) => setReportParams({ ...reportParams, glucose: e.target.value })}
-                  placeholder="e.g. 110"
-                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-[#0F9D8A]"
+                  placeholder="Enter measured value or leave blank"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F9D8A]"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="hospital-report-bp" className="block text-xs font-bold text-slate-700 mb-1">Blood Pressure (mmHg, optional)</label>
+                <input
+                  id="hospital-report-bp"
+                  type="text"
+                  value={reportParams.blood_pressure}
+                  onChange={(e) => setReportParams({ ...reportParams, blood_pressure: e.target.value })}
+                  placeholder="e.g. 120/80 or leave blank"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#0F9D8A]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
+              <label htmlFor="hospital-report-findings" className="block text-xs font-bold text-slate-700 mb-1">
                 Clinical Findings & Medical Impression
               </label>
               <textarea
+                id="hospital-report-findings"
                 rows="4"
                 required
                 value={reportFindings}

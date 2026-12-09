@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { computeNextFocusWrapIndex } from '../../components/appointments/modalFocusTrap.js';
 
 import { createHospitalService } from '../../services/hospitalService.js';
 import {
@@ -1135,4 +1136,24 @@ test('FE-002A wires AppointmentManagementProvider in App.jsx and removes acknowl
   assert.equal(/Acknowledge|onAcknowledgeDiffering/i.test(pageSource), false);
   assert.equal(/Acknowledge|onAcknowledgeDiffering/i.test(cardSource), false);
   assert.match(cardSource, /Check appointment status/);
+});
+
+test('appointment modal focus trap wraps Tab and Shift+Tab within dialog bounds', () => {
+  assert.equal(computeNextFocusWrapIndex({ count: 3, activeIndex: 2, shiftKey: false }), 0);
+  assert.equal(computeNextFocusWrapIndex({ count: 3, activeIndex: -1, shiftKey: false }), 0);
+  assert.equal(computeNextFocusWrapIndex({ count: 3, activeIndex: 0, shiftKey: false }), -1);
+  assert.equal(computeNextFocusWrapIndex({ count: 3, activeIndex: 0, shiftKey: true }), 2);
+  assert.equal(computeNextFocusWrapIndex({ count: 3, activeIndex: -1, shiftKey: true }), 2);
+  assert.equal(computeNextFocusWrapIndex({ count: 3, activeIndex: 2, shiftKey: true }), -1);
+
+  const cancelModal = readFileSync(
+    new URL('../../components/appointments/CancelAppointmentModal.jsx', import.meta.url),
+    'utf8'
+  );
+  const rescheduleModal = readFileSync(
+    new URL('../../components/appointments/RescheduleAppointmentModal.jsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(cancelModal, /useDialogAccessibility/);
+  assert.match(rescheduleModal, /useDialogAccessibility/);
 });

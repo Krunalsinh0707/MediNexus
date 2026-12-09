@@ -35,15 +35,11 @@ def list_doctors(department_id: Optional[int] = None, db: Session = Depends(get_
         dept = db.query(Department).filter(Department.id == doc.department_id).first()
         result.append({
             "id": doc.id,
-            "user_id": doc.user_id,
             "full_name": doc.user.full_name,
-            "email": doc.user.email,
-            "mobile_no": doc.user.mobile_no,
             "department_id": doc.department_id,
             "department_name": dept.name if dept else "General",
             "specialization": doc.specialization,
             "qualification": doc.qualification,
-            "license_number": doc.license_number,
             "experience_years": doc.experience_years,
             "status": doc.status
         })
@@ -68,7 +64,7 @@ def create_doctor(data: DoctorCreate, db: Session = Depends(get_db), current_use
 
     hashed_pw = get_password_hash(data.password)
     new_user = User(
-        email=data.email,
+        email=data.email.strip().lower(),
         mobile_no=data.mobile_no,
         blood_group=data.blood_group,
         password_hash=hashed_pw,
@@ -76,23 +72,26 @@ def create_doctor(data: DoctorCreate, db: Session = Depends(get_db), current_use
         role="doctor"
     )
     db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
+    try:
+        db.flush()
+        new_doctor = Doctor(
+            user_id=new_user.id,
+            department_id=data.department_id,
+            specialization=data.specialization,
+            qualification=data.qualification,
+            license_number=data.license_number,
+            experience_years=data.experience_years,
+            status="Active"
+        )
+        db.add(new_doctor)
+        db.flush()
+        doctor_id = new_doctor.id
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
-    new_doctor = Doctor(
-        user_id=new_user.id,
-        department_id=data.department_id,
-        specialization=data.specialization,
-        qualification=data.qualification,
-        license_number=data.license_number,
-        experience_years=data.experience_years,
-        status="Active"
-    )
-    db.add(new_doctor)
-    db.commit()
-    db.refresh(new_doctor)
-
-    return {"message": "Doctor account created successfully", "doctor_id": new_doctor.id}
+    return {"message": "Doctor account created successfully", "doctor_id": doctor_id}
 
 @router.get("/me")
 def get_doctor_profile(db: Session = Depends(get_db), current_user=Depends(get_current_doctor)):

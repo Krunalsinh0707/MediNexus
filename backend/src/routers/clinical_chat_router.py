@@ -34,6 +34,17 @@ from src.clinical_chat.orchestration import orchestrator
 router = APIRouter(prefix="/clinical-chat", tags=["Clinical Chat Subsystem"])
 
 
+def _commit_clinician_write(db: Session, stage):
+    """Commit the clinician change and route audit together; release both on failure."""
+    try:
+        result = stage()
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
+
+
 def _require_hospital_admin(current_user: TokenData) -> None:
     if (current_user.role or "").lower() not in {"admin", "hospital_admin"}:
         raise HTTPException(status_code=403, detail="Hospital administrator authorization required")
@@ -441,12 +452,9 @@ def post_conversation_message(
 
         db.add(AuditLog(user_id=current_user.user_id, action="clinical_chat_reply",
                         details={"conversation_id": conv.id}))
-        doc_msg = orchestrator.process_doctor_reply(
-            db=db,
-            conversation=conv,
-            doctor_user_id=current_user.user_id,
-            message_text=req.message
-        )
+        doc_msg = _commit_clinician_write(db, lambda: orchestrator.process_doctor_reply(
+            db=db, conversation=conv, doctor_user_id=current_user.user_id, message_text=req.message
+        ))
         return {
             "conversation_id": conv.id,
             "status": conv.status,
@@ -618,12 +626,9 @@ def acknowledge_alert(
 
     db.add(AuditLog(user_id=current_user.user_id, action="clinical_alert_acknowledged",
                     details={"conversation_id": conv.id}))
-    updated = orchestrator.acknowledge_alert(
-        db=db,
-        conversation=conv,
-        doctor_user_id=current_user.user_id,
-        notes=req.notes
-    )
+    updated = _commit_clinician_write(db, lambda: orchestrator.acknowledge_alert(
+        db=db, conversation=conv, doctor_user_id=current_user.user_id, notes=req.notes
+    ))
     return {
         "conversation_id": updated.id,
         "escalation_status": updated.escalation_status,
@@ -671,14 +676,10 @@ def assign_conversation(
     db.add(AuditLog(user_id=current_user.user_id, action="clinical_chat_assigned",
                     details={"conversation_id": conv.id, "target_doctor_id": target.id,
                              "department_id": target_department_id}))
-    updated = orchestrator.assign_conversation(
-        db=db,
-        conversation=conv,
-        actor_user_id=current_user.user_id,
-        doctor_id=req.doctor_id,
-        department_id=req.department_id,
-        reason=req.reason
-    )
+    updated = _commit_clinician_write(db, lambda: orchestrator.assign_conversation(
+        db=db, conversation=conv, actor_user_id=current_user.user_id,
+        doctor_id=req.doctor_id, department_id=req.department_id, reason=req.reason
+    ))
     return {
         "conversation_id": updated.id,
         "department_id": updated.department_id,
@@ -712,14 +713,10 @@ def escalate_conversation(
     db.add(AuditLog(user_id=current_user.user_id, action="clinical_chat_escalated",
                     details={"conversation_id": conv.id, "from_urgency": conv.urgency,
                              "to_urgency": req.urgency}))
-    updated = orchestrator.escalate_conversation(
-        db=db,
-        conversation=conv,
-        actor_user_id=current_user.user_id,
-        target_urgency=req.urgency,
-        reason=req.reason,
-        department_id=req.department_id
-    )
+    updated = _commit_clinician_write(db, lambda: orchestrator.escalate_conversation(
+        db=db, conversation=conv, actor_user_id=current_user.user_id,
+        target_urgency=req.urgency, reason=req.reason, department_id=req.department_id
+    ))
     return {
         "conversation_id": updated.id,
         "urgency": updated.urgency,
@@ -749,12 +746,10 @@ def resolve_conversation(
 
     db.add(AuditLog(user_id=current_user.user_id, action="clinical_chat_resolved",
                     details={"conversation_id": conv.id}))
-    updated = orchestrator.resolve_conversation(
-        db=db,
-        conversation=conv,
-        actor_user_id=current_user.user_id,
+    updated = _commit_clinician_write(db, lambda: orchestrator.resolve_conversation(
+        db=db, conversation=conv, actor_user_id=current_user.user_id,
         resolution_notes=req.resolution_notes
-    )
+    ))
     return {
         "conversation_id": updated.id,
         "status": updated.status,

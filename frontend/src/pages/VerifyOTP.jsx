@@ -3,6 +3,10 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { ShieldCheck, Mail, RefreshCw, ArrowLeft, CheckCircle2, AlertCircle, Clock, Activity } from 'lucide-react';
 import passwordResetService from '../services/passwordResetService';
+import { clearResetChallenge, rememberResetChallenge } from '../services/resetChallenge';
+import { extractApiErrorMessage } from './authFormUtils';
+
+const MotionDiv = motion.div;
 
 const VerifyOTP = () => {
   const navigate = useNavigate();
@@ -12,30 +16,39 @@ const VerifyOTP = () => {
   const backLoginUrl = portal === 'doctor' ? '/doctor/login' : portal === 'admin' ? '/admin/login' : '/patient/login';
   const portalLabel = portal === 'doctor' ? 'Doctor Portal' : portal === 'admin' ? 'Admin Portal' : 'Patient Portal';
 
-  const emailFromState = location.state?.email || sessionStorage.getItem('health_reset_email') || '';
+  const email = location.state?.email || sessionStorage.getItem('health_reset_email') || '';
 
-  const [email, setEmail] = useState(emailFromState);
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
-  const [message, setMessage] = useState({ text: '', type: '' });
+  const [message, setMessage] = useState(() => (
+    email ? { text: '', type: '' } : { text: 'No email found. Please request a password reset first.', type: 'error' }
+  ));
 
   // 5-minute countdown timer (300 seconds)
   const [timer, setTimer] = useState(300);
 
   const inputRefs = useRef([]);
+  const redirectTimerRef = useRef(null);
+  const expiresAtRef = useRef(Date.now() + 300_000);
 
   useEffect(() => {
-    if (!email) {
-      setMessage({ text: 'No email found. Please request a password reset first.', type: 'error' });
-    }
-  }, [email]);
+    clearResetChallenge();
+    sessionStorage.removeItem('health_reset_otp');
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   // 5-minute countdown interval
   useEffect(() => {
-    if (timer <= 0) return;
+    if (timer <= 0) {
+      clearResetChallenge();
+      setOtp(['', '', '', '', '', '']);
+      return;
+    }
     const interval = setInterval(() => {
-      setTimer((prev) => prev - 1);
+      setTimer(Math.max(0, Math.ceil((expiresAtRef.current - Date.now()) / 1000)));
     }, 1000);
     return () => clearInterval(interval);
   }, [timer]);
@@ -74,6 +87,7 @@ const VerifyOTP = () => {
 
   const handleVerify = async (e) => {
     e.preventDefault();
+    if (loading || !email) return;
     const otpCode = otp.join('');
 
     if (otpCode.length !== 6) {
@@ -88,37 +102,41 @@ const VerifyOTP = () => {
       const res = await passwordResetService.verifyOTP(email, otpCode);
 
       if (res.success) {
+        if (!rememberResetChallenge(email, otpCode, expiresAtRef.current)) {
+          setMessage({ text: 'The code expired. Please request a new one.', type: 'error' });
+          return;
+        }
         setMessage({ text: 'OTP Verified! Redirecting to password reset...', type: 'success' });
-        
-        sessionStorage.setItem('health_reset_otp', otpCode);
 
-        setTimeout(() => {
+        if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = setTimeout(() => {
           navigate(`/reset-password?portal=${portal}`, {
-            state: { email, otp: otpCode, portal }
+            state: { email, portal }
           });
         }, 1200);
       } else {
+        clearResetChallenge();
         setMessage({ text: res.message || 'Invalid or Expired OTP', type: 'error' });
       }
     } catch (err) {
-      const rawErr = err.response?.data?.message || err.response?.data?.detail || 'Verification failed.';
-      const errMsg = typeof rawErr === 'string' ? rawErr : (Array.isArray(rawErr) ? rawErr.map(e => e.msg).join(', ') : 'Verification failed.');
-      setMessage({ text: errMsg, type: 'error' });
+      setMessage({ text: extractApiErrorMessage(err, 'Verification failed.'), type: 'error' });
     } finally {
       setLoading(false);
     }
   };
 
   const handleResend = async () => {
-    if (timer > 0 || !email) return;
+    if (timer > 0 || !email || resendLoading) return;
 
     setResendLoading(true);
+    clearResetChallenge();
     setMessage({ text: '', type: '' });
 
     try {
       const res = await passwordResetService.forgotPassword(email);
       if (res.success) {
-        setMessage({ text: 'A new OTP has been sent to your email.', type: 'success' });
+        setMessage({ text: res.message || 'A new OTP request has been processed.', type: 'success' });
+        expiresAtRef.current = Date.now() + 300_000;
         setTimer(300); // Reset 5 min countdown
         setOtp(['', '', '', '', '', '']);
         inputRefs.current[0]?.focus();
@@ -126,7 +144,7 @@ const VerifyOTP = () => {
         setMessage({ text: res.message || 'Failed to resend OTP.', type: 'error' });
       }
     } catch (err) {
-      setMessage({ text: 'Error resending OTP code.', type: 'error' });
+      setMessage({ text: extractApiErrorMessage(err, 'Error resending OTP code.'), type: 'error' });
     } finally {
       setResendLoading(false);
     }
@@ -142,7 +160,7 @@ const VerifyOTP = () => {
     <div className="min-h-screen bg-[#F7FAFC] flex items-center justify-center p-6 relative overflow-hidden">
       <div className="absolute inset-0 pointer-events-none z-0 bg-[radial-gradient(circle_at_15%_50%,rgba(15,157,138,0.06)_0%,transparent_50%),radial-gradient(circle_at_85%_30%,rgba(14,165,233,0.06)_0%,transparent_50%)]" />
 
-      <motion.div 
+      <MotionDiv
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md relative z-10"
@@ -166,7 +184,8 @@ const VerifyOTP = () => {
 
           <AnimatePresence>
             {message.text && (
-              <motion.div
+              <MotionDiv
+                role={message.type === 'error' ? 'alert' : 'status'}
                 initial={{ opacity: 0, y: -10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
@@ -182,7 +201,7 @@ const VerifyOTP = () => {
                   <AlertCircle size={18} className="shrink-0 mt-0.5" />
                 )}
                 <div>{message.text}</div>
-              </motion.div>
+              </MotionDiv>
             )}
           </AnimatePresence>
 
@@ -198,6 +217,8 @@ const VerifyOTP = () => {
                     ref={(el) => (inputRefs.current[idx] = el)}
                     type="text"
                     maxLength={1}
+                    inputMode="numeric"
+                    aria-label={`OTP digit ${idx + 1}`}
                     value={digit}
                     onChange={(e) => handleInputChange(idx, e.target.value)}
                     onKeyDown={(e) => handleKeyDown(idx, e)}
@@ -246,12 +267,12 @@ const VerifyOTP = () => {
               {timer > 0 ? `Resend OTP in ${formatTime(timer)}` : 'Resend OTP'}
             </button>
 
-            <Link to={backLoginUrl} className="inline-flex items-center gap-1 text-[10px] font-black text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-widest mt-1">
+            <Link to={backLoginUrl} onClick={clearResetChallenge} className="inline-flex items-center gap-1 text-[10px] font-black text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-widest mt-1">
               <ArrowLeft size={12} /> Back to {portalLabel}
             </Link>
           </div>
         </div>
-      </motion.div>
+      </MotionDiv>
     </div>
   );
 };

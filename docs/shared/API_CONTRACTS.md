@@ -1,5 +1,29 @@
 # API contracts and route inventory
 
+## QA-BATCH-02 emergency and appointment contract (2026-12-09)
+
+- `POST /emergency/request`: patient/user role only; explicit patient-reported `severity` (`LOW|MEDIUM|HIGH|CRITICAL`) and nonblank `symptoms` required. Returns `emergency_id`, `status: REQUESTED` and a submission-for-review message. It does not claim clinical triage or guaranteed notification. `GET /emergency/my` is patient/user only and owner scoped.
+- `GET /emergency/queue`: emergency_doctor/admin/hospital_admin see active queue; an ordinary active doctor sees only assigned requests; patients cannot access it. Includes `assigned_doctor_id`. `GET /emergency/clinicians`: emergency_doctor/admin/hospital_admin only; active emergency clinician ID/name for assignment.
+- `PUT /emergency/{id}/status`: authorized staff only, with a locked current row and 409 on stale/invalid transition. Allowed edges: REQUESTED→ACKNOWLEDGED/ASSIGNED/CANCELLED; ACKNOWLEDGED→ASSIGNED/IN_REVIEW/CANCELLED; ASSIGNED→IN_REVIEW/CANCELLED; IN_REVIEW→IN_TREATMENT/CANCELLED; IN_TREATMENT→RESOLVED/CANCELLED. ASSIGNED requires an active emergency clinician ID; ordinary doctors may update only their assigned rows. Status, patient notification and audit entry commit together.
+- `PUT /appointments/{id}/status` rejects direct `COMPLETED` with 409. Complete a linked encounter through the canonical encounter endpoint; that workflow updates the appointment.
+
+## QA-BATCH-01A integration (2026-12-09)
+
+- Frontend `passwordResetService.resetPassword(email, otp, password, confirm_password)` sends the required six-digit `otp` to `POST /reset-password`. Verified OTP exists only in tab memory and never appears in URL or localStorage. Missing/expired/consumed authorization directs the user to request a new code.
+- Development Axios default is same-origin `/api` when `VITE_API_BASE_URL` is unset; Vite rewrites `/api/*` to the local backend. Explicit `VITE_API_BASE_URL` still wins. Production default is unchanged; live proxy/runtime behavior remains unverified.
+- Admin cards show null metrics, null training date and unavailable status without capability claims. Public doctor directory booking uses `id` and `department_id` only; no registration/contact fields are displayed.
+- `HMS_TRUSTED_PROXY_CIDRS` alone cannot undo Uvicorn peer rewriting. Disable Uvicorn proxy headers unless the deployment has a reviewed trusted forwarding proxy, and align its trusted-hop list with the application CIDRs.
+
+
+## QA-BATCH-01 backend contract changes (2026-12-09)
+
+- `POST /forgot-password` returns the same successful generic message for unknown, ineligible and email-delivery-failure cases. `POST /verify-otp` returns a generic invalid/expired message on failure. `POST /reset-password` now requires `{email, otp, password, confirm_password}`. The `otp` is the same six-digit code accepted by `/verify-otp`; final reset requires an unexpired verified challenge, matches the code, consumes it atomically, and returns a generic invalid/expired authorization message on failure. The frontend was aligned in QA-BATCH-01A.
+- `GET /doctors` remains callable without auth and retains booking keys `id`, `department_id`, name, specialty, qualification, experience and status. It no longer returns `user_id`, `email`, `mobile_no` or `license_number`. `GET /doctors/me` retains the clinician profile fields.
+- `GET /reports/admin` includes both `user` and `patient` roles; patients without a recorded diabetes risk have `latest_risk_level: null`. `GET /admin/stats` counts both roles. `GET /admin/logs` labels the recorded actor role or `System`, rather than assuming every actor is an admin.
+- `GET /admin/models` retains four cards and field names; algorithm, metrics and training date are `null`, and status is `Unavailable` pending verified artifacts.
+- Rate-limit proxy trust is configured with `HMS_TRUSTED_PROXY_CIDRS` (comma-separated CIDRs). Uvicorn forwarding trust must be disabled unless that proxy boundary is explicitly configured; otherwise its middleware may rewrite the peer before the app can inspect it.
+
+
 CHECKPOINT-006 (2026-12-04): BE-002/BE-002A direct patient appointment routes and the authoritative `doctor_id` field on `GET /appointments/my` are committed locally and UNIT_VERIFIED by isolated tests. No direct operation key or authoritative reconciliation endpoint exists yet. BE-008 is accepted as a P1 follow-up after initial INT-001 verification, NOT_STARTED; persisted/API and browser proof remain INT-001A/B, NOT_STARTED.
 
 BE-007 CORS update (2026-12-04): The production FastAPI `CORSMiddleware` explicitly allows the `Idempotency-Key` request header and exposes `Idempotency-Replayed` and `Retry-After` response headers. Existing default origins (`localhost` and `127.0.0.1` on 5173/5174), `CORS_ALLOW_ORIGINS` extension, GET/POST/PUT/DELETE/PATCH/OPTIONS methods, credentials policy, and other allowed headers are unchanged. Isolated TestClient checks pass; live browser behavior is QA-010 NOT_VERIFIED. The historical FE-006 observation below describes the pre-BE-007 state.

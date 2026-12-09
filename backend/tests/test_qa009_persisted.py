@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from disposable_lab_harness import (require_target, verify_identity,
                                     verify_required_objects, verify_schema_layout)
 from src.schema_registry import current_metadata
+from linux_persisted_guard import persisted_target, persisted_system_id, persisted_connect_args
 from src.models import (User, Doctor, Department, Appointment, Notification, AuditLog,
                         ClinicalConversation, ClinicalMessage, ClinicalEvent)
 from src.appointment_service import book, SchedulingError
@@ -26,7 +27,6 @@ from src.clinical_chat.intent_service import IntentResult
 
 pytestmark = pytest.mark.skipif(os.environ.get("HMS_QA009_PERSISTED") != "1",
                                 reason="QA-009 persisted writes need explicit opt-in")
-SYSTEM_ID = "7713911594975124980"
 
 
 def _checked_connection(engine, *, read_only=False):
@@ -35,7 +35,7 @@ def _checked_connection(engine, *, read_only=False):
     try:
         if read_only:
             connection.execute(text("SET TRANSACTION READ ONLY"))
-        verify_identity(connection, engine.url, SYSTEM_ID)
+        verify_identity(connection, engine.url, persisted_system_id(target := persisted_target()), target=target)
         verify_schema_layout(connection, current_metadata())
         verify_required_objects(connection)
         return connection, transaction
@@ -68,7 +68,8 @@ def _counts(engine, marker):
 @pytest.fixture(scope="module")
 def lab():
     url = require_target()
-    engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5})
+    linux_target = persisted_target()
+    engine = create_engine(url, hide_parameters=True, connect_args=persisted_connect_args(linux_target))
     marker = "qa009-" + uuid4().hex + "@example.test"
     base = 1_400_000_000 + uuid4().int % 300_000_000
     patient_id, clinician_id, department_id, doctor_id = base, base+1, base+2, base+3

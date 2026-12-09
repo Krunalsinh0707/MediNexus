@@ -10,7 +10,7 @@ from sqlalchemy import create_engine, text
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from src.schema_registry import current_metadata
-from linux_disposable_target import load_profile, connection_args
+from linux_disposable_target import load_profile
 
 
 DATABASE = "medinexus_lab_disposable_test"
@@ -31,21 +31,10 @@ EXPECTED_CONSTRAINTS = {
 def verify(mode, role):
     target = load_profile()
     if target:
-        if mode != "installed" or role != target["test_role"]:
-            raise ValueError("Linux verifier requires installed schema and restricted test role")
-        from qa010b_browser_fixture import require_execution_environment
-        from disposable_lab_harness import read_only_snapshot, require_empty_rows
-        url = require_execution_environment("verify", target=target)
-        import os
-        engine = create_engine(url, hide_parameters=True, connect_args=connection_args(os.environ))
-        try:
-            snapshot = read_only_snapshot(engine, url, tuple(current_metadata().tables),
-                                          target["system_id"], target=target)
-            require_empty_rows(snapshot)
-            return {"profile": "linux_docker", "revision": "d3e4f5a6b7c8",
-                    "tables": len(snapshot), "rows": 0}
-        finally:
-            engine.dispose()
+        from scripts.linux_fresh_bootstrap import verify_linux
+        return verify_linux(mode, role)
+    if mode not in {"baseline", "installed"} or role not in {"medinexus_db002_admin", "medinexus_db002_test"}:
+        raise ValueError("Windows verifier mode/role is outside the original allowlist")
     url = f"postgresql+psycopg://{role}@127.0.0.1:15432/{DATABASE}"
     engine = create_engine(url, connect_args={"connect_timeout": 5})
     try:
@@ -138,9 +127,25 @@ def verify(mode, role):
         engine.dispose()
 
 
+def main(argv=None):
+    import os
+    linux = os.environ.get("HMS_DISPOSABLE_LAB_PROFILE", "windows_db002") != "windows_db002"
+    class SafeParser(argparse.ArgumentParser):
+        def error(self, _message):
+            self.exit(2, "Invalid Linux verification command\n")
+    parser = (SafeParser if linux else argparse.ArgumentParser)()
+    parser.add_argument("mode", choices=("baseline", "empty", "helper", "installed"))
+    parser.add_argument("role", choices=("medinexus_db002_admin", "medinexus_db002_owner", "medinexus_db002_test"))
+    args = parser.parse_args(argv)
+    try:
+        print(json.dumps(verify(args.mode, args.role), sort_keys=True))
+        return 0
+    except Exception:
+        if not linux:
+            raise
+        print(json.dumps({"status": "STOPPED", "reason": "INDEPENDENT_VERIFICATION_FAILED"}), file=sys.stderr)
+        return 1
+
+
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("baseline", "installed"))
-    parser.add_argument("role", choices=("medinexus_db002_admin", "medinexus_db002_test"))
-    args = parser.parse_args()
-    print(json.dumps(verify(args.mode, args.role), sort_keys=True))
+    raise SystemExit(main())

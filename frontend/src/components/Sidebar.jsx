@@ -1,12 +1,36 @@
 import React from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import { 
-  LayoutDashboard, Activity, Heart, FileText, Clock, User, X, LogOut, 
-  Cpu, ShieldCheck, Database, Brain, Layers,
-  UserCheck, BarChart3, Calendar, Settings, AlertOctagon, Package,
+import {
+  LayoutDashboard, Activity, Heart, FileText, Clock, User, X, LogOut,
+  ShieldCheck, Database, UserCheck, Calendar, Settings, Package,
   Building, Zap, Droplets, MessageSquare, Pill, BedDouble
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+
+const NavSection = ({ title, items, onClose }) => (
+  <div className="mb-5">
+    <h3 className="px-4 mb-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{title}</h3>
+    <div className="space-y-1">
+      {items.map((item, i) => (
+        <NavLink
+          key={item.name + item.path + i}
+          to={item.path}
+          onClick={onClose}
+          className={({ isActive }) =>
+            `flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all font-medium text-[13px] ${
+              isActive
+                ? 'text-[#0D9488] bg-[#E8F5F3] font-semibold'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+            }`
+          }
+        >
+          <span className="shrink-0">{item.icon}</span>
+          <span className="truncate">{item.name}</span>
+        </NavLink>
+      ))}
+    </div>
+  </div>
+);
 
 const Sidebar = ({ onClose }) => {
   const { user, logout } = useAuth();
@@ -14,6 +38,7 @@ const Sidebar = ({ onClose }) => {
   const isDoctor = role === 'doctor' || role === 'emergency_doctor';
   const isAdmin = role === 'admin' || role === 'hospital_admin' || role === 'department_admin';
   const isDepartmentAdmin = role === 'department_admin';
+  const canManagePatients = role === 'admin' || role === 'hospital_admin';
 
   let sections = [];
 
@@ -33,7 +58,7 @@ const Sidebar = ({ onClose }) => {
           { path: '/workforce', name: 'My Shifts', icon: <Clock size={18} /> },
           { path: '/doctor/reports', name: 'Clinical Review Queue', icon: <ShieldCheck size={18} /> },
           { path: '/inpatient', name: 'Inpatient Care', icon: <BedDouble size={18} /> },
-          { path: '/emergency', name: 'Emergency Queue', icon: <Activity size={18} /> },
+          { path: '/emergency/queue', name: 'Emergency Queue', icon: <Activity size={18} /> },
           { path: '/departments', name: 'Hospital Departments', icon: <Building size={18} /> },
         ]
       },
@@ -67,8 +92,10 @@ const Sidebar = ({ onClose }) => {
           ...(isDepartmentAdmin ? [{ path: '/inventory', name: 'Inventory', icon: <Package size={18} /> }] : []),
           { path: '/workforce', name: isDepartmentAdmin ? 'My Shifts' : 'Staff & Workforce', icon: <UserCheck size={18} /> },
           { path: '/departments', name: 'Departments', icon: <Database size={18} /> },
-          { path: '/emergency', name: 'Emergency Queue', icon: <Activity size={18} /> },
+          ...(!isDepartmentAdmin ? [{ path: '/emergency/queue', name: 'Emergency Queue', icon: <Activity size={18} /> }] : []),
           { path: '/admin/patients', name: 'Medical Records', icon: <FileText size={18} /> },
+          ...(canManagePatients ? [{ path: '/admin/registry', name: 'Patient Registry', icon: <UserCheck size={18} /> }] : []),
+          ...(canManagePatients ? [{ path: '/admin/encounters', name: 'Encounter Queue', icon: <Calendar size={18} /> }] : []),
         ]
       },
       {
@@ -92,6 +119,7 @@ const Sidebar = ({ onClose }) => {
           { path: '/my-visits', name: 'Visit summaries', icon: <FileText size={18} /> },
           { path: '/my-billing', name: 'My billing', icon: <FileText size={18} /> },
           { path: '/my-insurance', name: 'My insurance', icon: <ShieldCheck size={18} /> },
+          { path: '/emergency', name: 'Emergency request', icon: <Activity size={18} /> },
           { path: '/doctors', name: 'Care team', icon: <UserCheck size={18} /> },
           { path: '/departments', name: 'Departments', icon: <Building size={18} /> },
         ]
@@ -105,31 +133,6 @@ const Sidebar = ({ onClose }) => {
       }
     ];
   }
-
-  const NavSection = ({ title, items }) => (
-    <div className="mb-5">
-      <h3 className="px-4 mb-2 text-[10px] font-bold text-slate-400 uppercase tracking-widest">{title}</h3>
-      <div className="space-y-1">
-        {items.map((item, i) => (
-          <NavLink
-            key={item.name + item.path + i}
-            to={item.path}
-            onClick={onClose}
-            className={({ isActive }) => 
-              `flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all font-medium text-[13px] ${
-                isActive 
-                  ? 'text-[#0D9488] bg-[#E8F5F3] font-semibold' 
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-              }`
-            }
-          >
-            <span className="shrink-0">{item.icon}</span>
-            <span className="truncate">{item.name}</span>
-          </NavLink>
-        ))}
-      </div>
-    </div>
-  );
 
   return (
     <div className="flex flex-col h-full bg-white border-r border-slate-200 select-none">
@@ -151,12 +154,13 @@ const Sidebar = ({ onClose }) => {
       <nav className="flex-1 px-3 py-4 overflow-y-auto custom-scrollbar">
         {user ? (
           sections.map((sec, idx) => (
-            <NavSection key={sec.title + idx} title={sec.title} items={sec.items} />
+            <NavSection key={sec.title + idx} title={sec.title} items={sec.items} onClose={onClose} />
           ))
         ) : (
-          <NavSection 
-            title="PUBLIC ACCESS" 
-            items={[{ path: '/ml-studio', name: 'Neural Studio', icon: <Cpu size={18} /> }]} 
+          <NavSection
+            title="PUBLIC ACCESS"
+            items={[{ path: '/', name: 'MediNexus Home', icon: <LayoutDashboard size={18} /> }]}
+            onClose={onClose}
           />
         )}
 

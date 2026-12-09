@@ -60,6 +60,7 @@ def test_admin_reports_endpoint_handles_psycopg_decoded_json(monkeypatch):
     result = asyncio.run(admin_router.get_admin_data(current_user=SimpleNamespace(role="admin", user_id=1)))
 
     report = result["patients"][0]["history"][0]
+    assert result["patients"][0]["latest_risk_level"] is None
     assert report["cbc"] == {"hemoglobin": 13.2}
     assert report["interpretation"] == {"summary": "Reviewed"}
     assert "cbc_json" not in report

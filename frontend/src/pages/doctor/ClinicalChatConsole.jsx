@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  MessageSquare, AlertCircle, ShieldAlert, CheckCircle2, User,
-  Clock, ArrowRight, RefreshCw, Filter, Search, Send, UserCheck,
-  Building, ChevronRight, Stethoscope, Sparkles, Activity, FileText,
-  AlertTriangle, PhoneCall, History, Info, X
+  MessageSquare, AlertCircle, CheckCircle2, User,
+  Clock, RefreshCw, Search, Send, UserCheck,
+  Building, Stethoscope, Sparkles,
+  AlertTriangle, History, Info, X
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import clinicalChatService from '../../services/clinicalChatService';
 import api from '../../services/api';
 import { clinicalWriteError } from '../clinicalWriteErrors';
+
+const MotionDiv = motion.div;
 
 const QUICK_CLINICAL_TEMPLATES = [
   "I have reviewed your message and clinical findings. Vital signs appear stable. Continue current medications.",
@@ -19,21 +20,24 @@ const QUICK_CLINICAL_TEMPLATES = [
 ];
 
 export default function ClinicalChatConsole() {
-  const { user } = useAuth();
-
   // State
   const [inboxItems, setInboxItems] = useState([]);
   const [selectedConvId, setSelectedConvId] = useState(null);
   const [selectedConv, setSelectedConv] = useState(null);
   const [messages, setMessages] = useState([]);
   const [loadingInbox, setLoadingInbox] = useState(true);
+  const [inboxError, setInboxError] = useState('');
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [activeTab, setActiveTab] = useState('messages'); // 'messages' | 'ai_insights' | 'timeline'
   const [timelineEvents, setTimelineEvents] = useState([]);
+  const [loadingTimeline, setLoadingTimeline] = useState(false);
+  const [timelineError, setTimelineError] = useState('');
   const [departments, setDepartments] = useState([]);
   const [doctorsList, setDoctorsList] = useState([]);
+  const [directoryWarning, setDirectoryWarning] = useState('');
 
   // Filters
   const [queueFilter, setQueueFilter] = useState('all');
@@ -59,45 +63,123 @@ export default function ClinicalChatConsole() {
   const [toastMessage, setToastMessage] = useState(null);
 
   const messagesEndRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const scrollTimerRef = useRef(null);
+  const selectedConvIdRef = useRef(selectedConvId);
 
-  const showToast = (text) => {
+  useEffect(() => {
+    selectedConvIdRef.current = selectedConvId;
+  }, [selectedConvId]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!assignModalOpen && !escalateModalOpen && !resolveModalOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setAssignModalOpen(false);
+        setEscalateModalOpen(false);
+        setResolveModalOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [assignModalOpen, escalateModalOpen, resolveModalOpen]);
+
+  const showToast = useCallback((text) => {
     setToastMessage(text);
-    setTimeout(() => setToastMessage(null), 4000);
-  };
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 4000);
+  }, []);
 
   // Fetch departments and doctors for assignment modal
   useEffect(() => {
-    api.get('/departments').then(res => {
-      setDepartments(res.data.departments || res.data || []);
-    }).catch(err => console.error("Error fetching departments", err));
-
-    api.get('/doctors').then(res => {
-      setDoctorsList(res.data.doctors || res.data || []);
-    }).catch(err => console.error("Error fetching doctors", err));
+    let active = true;
+    Promise.allSettled([api.get('/departments'), api.get('/doctors')]).then(([deptRes, docRes]) => {
+      if (!active) return;
+      if (deptRes.status === 'fulfilled') {
+        setDepartments(deptRes.value.data.departments || deptRes.value.data || []);
+      }
+      if (docRes.status === 'fulfilled') {
+        setDoctorsList(docRes.value.data.doctors || docRes.value.data || []);
+      }
+      if (deptRes.status === 'rejected' || docRes.status === 'rejected') {
+        setDirectoryWarning('Some department or clinician assignment lists could not be loaded.');
+      }
+    });
+    return () => { active = false; };
   }, []);
 
   // Fetch inbox function
   const fetchInbox = useCallback(async (silent = false) => {
-    if (!silent) setLoadingInbox(true);
+    if (!silent) {
+      setLoadingInbox(true);
+      setInboxError('');
+    }
     try {
       const params = { queue: queueFilter };
       if (urgencyFilter) params.urgency = urgencyFilter;
       if (searchQuery) params.search = searchQuery;
 
       const data = await clinicalChatService.getDoctorInbox(params);
+      setInboxError('');
       setInboxItems(data.conversations || []);
       setUnreadAlerts(data.unread_alerts_count || 0);
 
-      // If nothing selected or selected conv no longer exists, select first
+      // If nothing selected yet, select first matching case
       if (!selectedConvId && data.conversations && data.conversations.length > 0) {
         setSelectedConvId(data.conversations[0].id);
       }
     } catch (err) {
       console.error("Failed to load clinical inbox", err);
+      if (!silent) {
+        setInboxError(clinicalWriteError(err, 'chat'));
+      }
     } finally {
       if (!silent) setLoadingInbox(false);
     }
   }, [queueFilter, urgencyFilter, searchQuery, selectedConvId]);
+
+  // Fetch full conversation details when selected
+  const fetchConversationDetail = useCallback(async (id) => {
+    if (!id) return;
+    setLoadingDetail(true);
+    setDetailError('');
+    try {
+      const data = await clinicalChatService.getConversation(id);
+      if (selectedConvIdRef.current !== id) return;
+      setSelectedConv(data);
+      setMessages(data.messages || []);
+      if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+    } catch (err) {
+      console.error("Failed to load conversation details", err);
+      if (selectedConvIdRef.current !== id) return;
+      const errMsg = clinicalWriteError(err, 'chat');
+      setDetailError(errMsg);
+      showToast(errMsg);
+    } finally {
+      if (selectedConvIdRef.current === id) {
+        setLoadingDetail(false);
+      }
+    }
+  }, [showToast]);
+
+  const fetchMessagesOnly = useCallback(async (id) => {
+    try {
+      const msgs = await clinicalChatService.getConversationMessages(id);
+      if (selectedConvIdRef.current === id) {
+        setMessages(msgs || []);
+      }
+    } catch (err) {
+      console.error("Silent message refresh failed", err);
+    }
+  }, []);
 
   // Initial load and filter change
   useEffect(() => {
@@ -114,52 +196,46 @@ export default function ClinicalChatConsole() {
       }
     }, 6000);
     return () => clearInterval(interval);
-  }, [isPollingActive, fetchInbox, selectedConvId]);
-
-  // Fetch full conversation details when selected
-  const fetchConversationDetail = async (id) => {
-    setLoadingDetail(true);
-    try {
-      const data = await clinicalChatService.getConversation(id);
-      setSelectedConv(data);
-      setMessages(data.messages || []);
-      // Scroll to bottom
-      setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
-    } catch (err) {
-      console.error("Failed to load conversation details", err);
-      showToast("Unable to load consultation details. Access may be restricted.");
-    } finally {
-      setLoadingDetail(false);
-    }
-  };
-
-  const fetchMessagesOnly = async (id) => {
-    try {
-      const msgs = await clinicalChatService.getConversationMessages(id);
-      setMessages(msgs || []);
-    } catch (err) {
-      console.error("Silent message refresh failed", err);
-    }
-  };
+  }, [isPollingActive, fetchInbox, fetchMessagesOnly, selectedConvId]);
 
   useEffect(() => {
     if (selectedConvId) {
       fetchConversationDetail(selectedConvId);
     }
-  }, [selectedConvId]);
+  }, [selectedConvId, fetchConversationDetail]);
+
+  const loadTimeline = useCallback(async (convId) => {
+    if (!convId) return;
+    setLoadingTimeline(true);
+    setTimelineError('');
+    try {
+      const events = await clinicalChatService.getConversationEvents(convId);
+      if (selectedConvIdRef.current === convId) {
+        setTimelineEvents(events || []);
+      }
+    } catch (err) {
+      console.error("Error loading events", err);
+      if (selectedConvIdRef.current === convId) {
+        setTimelineEvents([]);
+        setTimelineError(clinicalWriteError(err, 'chat'));
+      }
+    } finally {
+      if (selectedConvIdRef.current === convId) {
+        setLoadingTimeline(false);
+      }
+    }
+  }, []);
 
   // Fetch timeline events when switching to timeline tab
   useEffect(() => {
     if (activeTab === 'timeline' && selectedConvId) {
-      clinicalChatService.getConversationEvents(selectedConvId).then(events => {
-        setTimelineEvents(events || []);
-      }).catch(err => console.error("Error loading events", err));
+      loadTimeline(selectedConvId);
     }
-  }, [activeTab, selectedConvId]);
+  }, [activeTab, selectedConvId, loadTimeline]);
 
   // Actions
   const handleAcknowledgeAlert = async () => {
-    if (!selectedConvId) return;
+    if (!selectedConvId || actionLoading) return;
     setActionLoading(true);
     try {
       await clinicalChatService.acknowledgeAlert(selectedConvId, "Clinician acknowledged via Doctor Console");
@@ -167,7 +243,7 @@ export default function ClinicalChatConsole() {
       await fetchConversationDetail(selectedConvId);
       await fetchInbox(true);
     } catch (err) {
-      showToast("Failed to acknowledge alert.");
+      showToast(clinicalWriteError(err, 'chat'));
     } finally {
       setActionLoading(false);
     }
@@ -193,14 +269,16 @@ export default function ClinicalChatConsole() {
 
   const handleAssignSubmit = async (e) => {
     e.preventDefault();
+    if (!selectedConvId || actionLoading || !targetDoctorId) return;
     setActionLoading(true);
     try {
       await clinicalChatService.assignConversation(selectedConvId, {
-        doctorId: targetDoctorId ? parseInt(targetDoctorId) : null,
-        departmentId: targetDeptId ? parseInt(targetDeptId) : null,
-        reason: assignReason || "Clinician transfer via console"
+        doctorId: parseInt(targetDoctorId, 10),
+        departmentId: targetDeptId ? parseInt(targetDeptId, 10) : null,
+        reason: assignReason.trim() || "Clinician transfer via console"
       });
       setAssignModalOpen(false);
+      setAssignReason('');
       showToast("Conversation reassigned successfully.");
       await fetchConversationDetail(selectedConvId);
       await fetchInbox(true);
@@ -213,14 +291,16 @@ export default function ClinicalChatConsole() {
 
   const handleEscalateSubmit = async (e) => {
     e.preventDefault();
+    if (!selectedConvId || actionLoading || !escalateReason.trim()) return;
     setActionLoading(true);
     try {
       await clinicalChatService.escalateConversation(selectedConvId, {
         urgency: targetUrgency,
-        reason: escalateReason || "Physician escalation",
-        departmentId: targetDeptId ? parseInt(targetDeptId) : null
+        reason: escalateReason.trim(),
+        departmentId: targetDeptId ? parseInt(targetDeptId, 10) : null
       });
       setEscalateModalOpen(false);
+      setEscalateReason('');
       showToast("Conversation urgency escalated.");
       await fetchConversationDetail(selectedConvId);
       await fetchInbox(true);
@@ -233,12 +313,14 @@ export default function ClinicalChatConsole() {
 
   const handleResolveSubmit = async (e) => {
     e.preventDefault();
+    if (!selectedConvId || actionLoading) return;
     setActionLoading(true);
     try {
       await clinicalChatService.resolveConversation(selectedConvId, {
-        resolutionNotes: resolutionNotes || "Clinically resolved by attending doctor"
+        resolutionNotes: resolutionNotes.trim() || "Clinically resolved by attending doctor"
       });
       setResolveModalOpen(false);
+      setResolutionNotes('');
       showToast("Consultation marked as resolved.");
       await fetchConversationDetail(selectedConvId);
       await fetchInbox(true);
@@ -319,15 +401,16 @@ export default function ClinicalChatConsole() {
       {/* Toast */}
       <AnimatePresence>
         {toastMessage && (
-          <motion.div
+          <MotionDiv
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
+            role="status"
             className="fixed top-6 right-8 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 border border-slate-700 text-sm font-medium"
           >
             <Info size={16} className="text-cyan-400" />
             {toastMessage}
-          </motion.div>
+          </MotionDiv>
         )}
       </AnimatePresence>
 
@@ -449,6 +532,17 @@ export default function ClinicalChatConsole() {
                 <RefreshCw size={20} className="animate-spin text-cyan-600" />
                 Loading authorized patient queues...
               </div>
+            ) : inboxError ? (
+              <div role="alert" className="m-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-800 space-y-2">
+                <p className="font-semibold">{inboxError}</p>
+                <button
+                  type="button"
+                  onClick={() => fetchInbox(false)}
+                  className="font-bold underline"
+                >
+                  Retry Inbox
+                </button>
+              </div>
             ) : inboxItems.length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
                 <CheckCircle2 size={28} className="text-slate-300" />
@@ -459,10 +553,12 @@ export default function ClinicalChatConsole() {
                 const isSelected = item.id === selectedConvId;
                 const isActionRequired = item.escalation_status === 'PENDING_ACK';
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={item.id}
                     onClick={() => setSelectedConvId(item.id)}
-                    className={`p-3.5 cursor-pointer transition-all border-l-4 ${
+                    aria-current={isSelected ? 'true' : undefined}
+                    className={`w-full text-left p-3.5 cursor-pointer transition-all border-l-4 ${
                       isSelected
                         ? 'bg-cyan-50/60 border-l-cyan-600 shadow-xs'
                         : isActionRequired
@@ -476,7 +572,7 @@ export default function ClinicalChatConsole() {
                         <span className="text-[11px] font-normal text-slate-400">#{item.id}</span>
                       </div>
                       <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                        {new Date(item.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {item.updated_at ? new Date(item.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Unavailable'}
                       </span>
                     </div>
 
@@ -501,7 +597,7 @@ export default function ClinicalChatConsole() {
                         </span>
                       )}
                     </div>
-                  </div>
+                  </button>
                 );
               })
             )}
@@ -510,8 +606,45 @@ export default function ClinicalChatConsole() {
 
         {/* Right Column: Active Conversation Workspace (8 Cols) */}
         <div className="lg:col-span-8 flex flex-col bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden h-full">
-          {selectedConv ? (
+          {loadingDetail && !selectedConv ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-slate-400 text-xs gap-2">
+              <RefreshCw size={24} className="animate-spin text-cyan-600" />
+              Loading consultation workspace...
+            </div>
+          ) : detailError && !selectedConv ? (
+            <div role="alert" className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-3">
+              <AlertCircle size={32} className="text-rose-500" />
+              <p className="text-xs font-semibold text-rose-800 max-w-md">{detailError}</p>
+              {selectedConvId && (
+                <button
+                  type="button"
+                  onClick={() => fetchConversationDetail(selectedConvId)}
+                  className="px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold"
+                >
+                  Retry Loading Consultation
+                </button>
+              )}
+            </div>
+          ) : selectedConv ? (
             <>
+              {detailError && (
+                <div role="alert" className="px-4 py-2 bg-rose-50 border-b border-rose-200 text-xs text-rose-800 flex items-center justify-between">
+                  <span>{detailError}</span>
+                  <button
+                    type="button"
+                    onClick={() => fetchConversationDetail(selectedConvId)}
+                    className="font-bold underline shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+              {loadingDetail && (
+                <div role="status" className="px-4 py-1.5 bg-cyan-50 border-b border-cyan-100 text-[11px] text-cyan-800 flex items-center gap-1.5 font-medium">
+                  <RefreshCw size={12} className="animate-spin" />
+                  Refreshing consultation thread...
+                </div>
+              )}
               {/* Workspace Header */}
               <div className="p-4 border-b border-slate-200 bg-slate-50/80">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -689,8 +822,8 @@ export default function ClinicalChatConsole() {
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-slate-600">
-                          <div><span className="font-semibold text-slate-700">Confidence:</span> {ai.confidence ? `${(ai.confidence * 100).toFixed(0)}%` : 'N/A'}</div>
-                          <div><span className="font-semibold text-slate-700">Rule Engine Version:</span> {ai.model_rule_version}</div>
+                          <div><span className="font-semibold text-slate-700">Confidence:</span> {typeof ai.confidence === 'number' && Number.isFinite(ai.confidence) ? `${Math.round(ai.confidence * 100)}%` : 'Unavailable'}</div>
+                          <div><span className="font-semibold text-slate-700">Rule Engine Version:</span> {ai.model_rule_version || 'Unavailable'}</div>
                           <div><span className="font-semibold text-slate-700">Review Required:</span> {ai.human_review_required ? 'Yes' : 'No'}</div>
                         </div>
 
@@ -718,8 +851,17 @@ export default function ClinicalChatConsole() {
                   <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">
                     Append-Only Clinical Workflow Timeline
                   </h3>
-                  {timelineEvents.length === 0 ? (
+                  {loadingTimeline ? (
                     <div className="text-center py-8 text-slate-400 text-xs">Loading clinical events...</div>
+                  ) : timelineError ? (
+                    <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800 flex items-center justify-between">
+                      <span>{timelineError}</span>
+                      <button type="button" onClick={() => loadTimeline(selectedConvId)} className="font-bold underline">
+                        Retry
+                      </button>
+                    </div>
+                  ) : timelineEvents.length === 0 ? (
+                    <div className="text-center py-8 text-slate-400 text-xs">No clinical events recorded.</div>
                   ) : (
                     <div className="space-y-3">
                       {timelineEvents.map((ev) => (
@@ -806,18 +948,26 @@ export default function ClinicalChatConsole() {
       <AnimatePresence>
         {assignModalOpen && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-            <motion.div
+            <MotionDiv
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="assign-modal-title"
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-xs text-slate-800"
             >
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="text-sm font-bold text-slate-900">Assign or Transfer Consultation</h3>
-                <button onClick={() => setAssignModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <h3 id="assign-modal-title" className="text-sm font-bold text-slate-900">Assign or Transfer Consultation</h3>
+                <button type="button" aria-label="Close modal" onClick={() => setAssignModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                   <X size={18} />
                 </button>
               </div>
+              {directoryWarning && (
+                <p role="alert" className="mt-3 rounded-lg bg-amber-50 border border-amber-200 p-2 text-[11px] text-amber-800">
+                  {directoryWarning}
+                </p>
+              )}
 
               <form onSubmit={handleAssignSubmit} className="space-y-4 pt-4">
                 <div>
@@ -879,7 +1029,7 @@ export default function ClinicalChatConsole() {
                   </button>
                 </div>
               </form>
-            </motion.div>
+            </MotionDiv>
           </div>
         )}
       </AnimatePresence>
@@ -888,15 +1038,18 @@ export default function ClinicalChatConsole() {
       <AnimatePresence>
         {escalateModalOpen && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-            <motion.div
+            <MotionDiv
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="escalate-modal-title"
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-xs text-slate-800"
             >
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="text-sm font-bold text-slate-900">Escalate Consultation Urgency</h3>
-                <button onClick={() => setEscalateModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <h3 id="escalate-modal-title" className="text-sm font-bold text-slate-900">Escalate Consultation Urgency</h3>
+                <button type="button" aria-label="Close modal" onClick={() => setEscalateModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                   <X size={18} />
                 </button>
               </div>
@@ -943,7 +1096,7 @@ export default function ClinicalChatConsole() {
                   </button>
                 </div>
               </form>
-            </motion.div>
+            </MotionDiv>
           </div>
         )}
       </AnimatePresence>
@@ -952,15 +1105,18 @@ export default function ClinicalChatConsole() {
       <AnimatePresence>
         {resolveModalOpen && (
           <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-            <motion.div
+            <MotionDiv
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="resolve-modal-title"
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
               className="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6 text-xs text-slate-800"
             >
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="text-sm font-bold text-slate-900">Mark Consultation as Resolved</h3>
-                <button onClick={() => setResolveModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <h3 id="resolve-modal-title" className="text-sm font-bold text-slate-900">Mark Consultation as Resolved</h3>
+                <button type="button" aria-label="Close modal" onClick={() => setResolveModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                   <X size={18} />
                 </button>
               </div>
@@ -998,7 +1154,7 @@ export default function ClinicalChatConsole() {
                   </button>
                 </div>
               </form>
-            </motion.div>
+            </MotionDiv>
           </div>
         )}
       </AnimatePresence>

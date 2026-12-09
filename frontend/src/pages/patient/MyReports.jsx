@@ -1,36 +1,40 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  FileText, Upload, Plus, CheckCircle2, Clock, 
-  AlertTriangle, Hospital, ArrowRight, Search, Filter, ShieldCheck
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  FileText, Upload,
+  AlertTriangle, ArrowRight, Search
 } from 'lucide-react';
 import { getMyReports } from '../../services/medicalReportsService';
 import ReportDetailModal from '../../components/ReportDetailModal';
 import { useNavigate } from 'react-router-dom';
+import { extractApiErrorMessage } from '../authFormUtils';
 
 const MyReports = () => {
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('ALL'); // ALL, HOSPITAL, UPLOADED
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedReport, setSelectedReport] = useState(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    fetchReports();
-  }, []);
-
-  const fetchReports = async () => {
+  const fetchReports = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const data = await getMyReports();
       setReports(data || []);
     } catch (err) {
       console.error("Failed to load medical records:", err);
+      setError(extractApiErrorMessage(err, 'Unable to load medical reports. Please retry.'));
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchReports();
+  }, [fetchReports]);
 
   const filteredReports = reports.filter(r => {
     const matchesTab = 
@@ -147,6 +151,7 @@ const MyReports = () => {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
               <input
                 type="text"
+                aria-label="Search medical reports"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search records by title or department..."
@@ -154,6 +159,13 @@ const MyReports = () => {
               />
             </div>
           </div>
+
+          {error && (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-bold text-rose-800 flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2"><AlertTriangle size={16} /> {error}</span>
+              <button type="button" onClick={fetchReports} className="underline shrink-0">Retry</button>
+            </div>
+          )}
 
           {/* Records Table or Empty State */}
           {loading ? (
@@ -178,16 +190,17 @@ const MyReports = () => {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredReports.map((report) => (
-                <div
+                <button
+                  type="button"
                   key={report.id}
                   onClick={() => openReport(report)}
-                  className="bg-white p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition-all cursor-pointer shadow-xs space-y-3 flex flex-col justify-between"
+                  className="bg-white p-4 rounded-xl border border-slate-200 hover:border-slate-300 transition-all cursor-pointer shadow-xs space-y-3 flex flex-col justify-between text-left"
                 >
-                  <div className="space-y-2">
+                  <div className="space-y-2 w-full">
                     <div className="flex items-center justify-between">
                       <span className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
-                        report.report_source === 'hospital' 
-                          ? 'bg-teal-50 text-teal-700 border border-teal-200' 
+                        report.report_source === 'hospital'
+                          ? 'bg-teal-50 text-teal-700 border border-teal-200'
                           : 'bg-slate-100 text-slate-700'
                       }`}>
                         {report.report_source === 'hospital' ? 'Hospital Record' : 'External Processed'}
@@ -199,7 +212,7 @@ const MyReports = () => {
                     <p className="text-xs text-slate-500">{report.department_name || 'General Medicine'}</p>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs w-full">
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 uppercase">
                       {report.status}
                     </span>
@@ -207,7 +220,7 @@ const MyReports = () => {
                       View Details →
                     </span>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}

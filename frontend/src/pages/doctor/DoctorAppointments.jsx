@@ -1,12 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { 
-  Calendar, Clock, User, CheckCircle2, XCircle, AlertCircle, 
-  Search, Filter, Check, X, FileText, ChevronRight, MessageSquare
+import {
+  Calendar, Clock, User, CheckCircle2, XCircle, AlertCircle,
+  Search, Check, X
 } from 'lucide-react';
 import { getDoctorAppointments, updateAppointmentStatus } from '../../services/hospitalService';
-import { useAuth } from '../../context/AuthContext';
+import { clinicalWriteError } from '../clinicalWriteErrors';
 
 const STATUS_TABS = [
   { id: 'ALL', label: 'All Consultations' },
@@ -17,13 +16,14 @@ const STATUS_TABS = [
 ];
 
 const DoctorAppointments = () => {
-  const { user } = useAuth();
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [activeTab, setActiveTab] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [actionLoading, setActionLoading] = useState(null);
   const [feedbackMessage, setFeedbackMessage] = useState(null);
+  const pendingActions = useRef(new Set());
 
   // Reject modal state
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
@@ -34,19 +34,40 @@ const DoctorAppointments = () => {
     fetchAppointments();
   }, []);
 
+  useEffect(() => {
+    if (!rejectModalOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setRejectModalOpen(false);
+        setSelectedAppointment(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [rejectModalOpen]);
+
   const fetchAppointments = async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const data = await getDoctorAppointments();
       setAppointments(data || []);
     } catch (err) {
       console.error('Error fetching doctor appointments:', err);
+      setLoadError(clinicalWriteError(err, 'load'));
     } finally {
       setLoading(false);
     }
   };
 
   const handleStatusChange = async (appointmentId, newStatus, notes = '') => {
+    if (pendingActions.current.has(appointmentId)) return;
+    if (!['CONFIRMED', 'REJECTED'].includes(newStatus) ||
+        appointments.find(app => app.id === appointmentId)?.status !== 'REQUESTED') {
+      setFeedbackMessage({ type: 'error', text: 'This request changed. Refresh before acting.' });
+      return;
+    }
+    pendingActions.current.add(appointmentId);
     setActionLoading(appointmentId);
     try {
       await updateAppointmentStatus(appointmentId, newStatus, notes);
@@ -54,7 +75,6 @@ const DoctorAppointments = () => {
         type: 'success',
         text: `Consultation #${appointmentId} successfully updated to ${newStatus}.`
       });
-      // Refresh local list
       await fetchAppointments();
       if (rejectModalOpen) {
         setRejectModalOpen(false);
@@ -62,12 +82,13 @@ const DoctorAppointments = () => {
         setRejectNotes('');
       }
     } catch (err) {
-      console.error('Failed to update appointment status:', err);
       setFeedbackMessage({
         type: 'error',
-        text: 'Failed to update consultation status. Please try again.'
+        text: clinicalWriteError(err, 'consultation')
       });
+      await fetchAppointments();
     } finally {
+      pendingActions.current.delete(appointmentId);
       setActionLoading(null);
       setTimeout(() => setFeedbackMessage(null), 4500);
     }
@@ -123,11 +144,23 @@ const DoctorAppointments = () => {
         </div>
       </div>
 
+      {/* Load Error Alert */}
+      {loadError && (
+        <div role="alert" className="p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 text-xs font-semibold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={16} />
+            <span>{loadError}</span>
+          </div>
+          <button type="button" onClick={fetchAppointments} className="font-bold underline shrink-0">
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Notifications */}
       {feedbackMessage && (
-        <motion.div
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
+        <div
+          role={feedbackMessage.type === 'error' ? 'alert' : 'status'}
           className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between ${
             feedbackMessage.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
@@ -138,8 +171,8 @@ const DoctorAppointments = () => {
             {feedbackMessage.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
             <span>{feedbackMessage.text}</span>
           </div>
-          <button onClick={() => setFeedbackMessage(null)} className="opacity-70 hover:opacity-100">✕</button>
-        </motion.div>
+          <button type="button" onClick={() => setFeedbackMessage(null)} aria-label="Dismiss notification" className="opacity-70 hover:opacity-100">✕</button>
+        </div>
       )}
 
       {/* Filter and Search Bar */}
@@ -189,7 +222,7 @@ const DoctorAppointments = () => {
           <div className="w-8 h-8 border-3 border-[#0F9D8A] border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
           <p className="text-xs font-bold text-slate-500">Loading consultations roster...</p>
         </div>
-      ) : filteredAppointments.length === 0 ? (
+      ) : !loadError && filteredAppointments.length === 0 ? (
         <div className="p-12 text-center bg-white rounded-2xl border border-slate-200">
           <Calendar size={36} className="text-slate-300 mx-auto mb-2" />
           <h3 className="text-sm font-bold text-slate-800">No Consultations Found</h3>
@@ -319,7 +352,7 @@ const DoctorAppointments = () => {
                       to={`/doctor/encounters/new?appointment_id=${app.id}&patient_id=${app.patient_id}`}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors shadow-xs disabled:opacity-50"
                     >
-                      <CheckCircle2 size={14} /><span>Open encounter</span>
+                      <CheckCircle2 size={14} /><span>Check in / open visit</span>
                     </Link>
                   )}
                 </div>
@@ -330,71 +363,76 @@ const DoctorAppointments = () => {
       )}
 
       {/* Reject Consultation Modal */}
-      <AnimatePresence>
-        {rejectModalOpen && selectedAppointment && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200"
-            >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2 text-rose-600">
-                  <XCircle size={20} />
-                  <h3 className="font-extrabold text-sm text-slate-900">Decline Consultation Request</h3>
-                </div>
-                <button
-                  onClick={() => { setRejectModalOpen(false); setSelectedAppointment(null); }}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  ✕
-                </button>
+      {rejectModalOpen && selectedAppointment && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => { setRejectModalOpen(false); setSelectedAppointment(null); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="doc-app-reject-title"
+            className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 space-y-4 border border-slate-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-rose-600">
+                <XCircle size={20} />
+                <h3 id="doc-app-reject-title" className="font-extrabold text-sm text-slate-900">Decline Consultation Request</h3>
               </div>
+              <button
+                type="button"
+                aria-label="Close modal"
+                onClick={() => { setRejectModalOpen(false); setSelectedAppointment(null); }}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                ✕
+              </button>
+            </div>
 
-              <div className="text-xs text-slate-600 space-y-1">
-                <p>
-                  You are declining the consultation request for <strong>{selectedAppointment.patient_name}</strong> scheduled on {selectedAppointment.appointment_date} ({selectedAppointment.time_slot}).
-                </p>
-                <p className="text-slate-500">
-                  Please provide a clinical rationale or rescheduling recommendation for the patient.
-                </p>
-              </div>
+            <div className="text-xs text-slate-600 space-y-1">
+              <p>
+                You are declining the consultation request for <strong>{selectedAppointment.patient_name}</strong> scheduled on {selectedAppointment.appointment_date} ({selectedAppointment.time_slot}).
+              </p>
+              <p className="text-slate-500">
+                Please provide a clinical rationale or rescheduling recommendation for the patient.
+              </p>
+            </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Clinical Reason / Patient Advice <span className="text-rose-500">*</span>
-                </label>
-                <textarea
-                  rows="3"
-                  value={rejectNotes}
-                  onChange={(e) => setRejectNotes(e.target.value)}
-                  placeholder="e.g. Doctor is in emergency surgery. Please reschedule for tomorrow morning or consult on-call physician."
-                  className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500"
-                />
-              </div>
+            <div>
+              <label htmlFor="doc-app-reject-notes" className="block text-xs font-bold text-slate-700 mb-1">
+                Clinical Reason / Patient Advice <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="doc-app-reject-notes"
+                rows="3"
+                value={rejectNotes}
+                onChange={(e) => setRejectNotes(e.target.value)}
+                placeholder="e.g. Doctor is in emergency surgery. Please reschedule for tomorrow morning or consult on-call physician."
+                className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500"
+              />
+            </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => { setRejectModalOpen(false); setSelectedAppointment(null); }}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleStatusChange(selectedAppointment.id, 'REJECTED', rejectNotes || 'Doctor unavailable. Please select another slot.')}
-                  disabled={actionLoading === selectedAppointment.id}
-                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors shadow-sm disabled:opacity-50"
-                >
-                  {actionLoading === selectedAppointment.id ? 'Processing...' : 'Confirm Rejection'}
-                </button>
-              </div>
-            </motion.div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => { setRejectModalOpen(false); setSelectedAppointment(null); }}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStatusChange(selectedAppointment.id, 'REJECTED', rejectNotes.trim() || 'Doctor unavailable. Please select another slot.')}
+                disabled={actionLoading === selectedAppointment.id}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold transition-colors shadow-sm disabled:opacity-50"
+              >
+                {actionLoading === selectedAppointment.id ? 'Processing...' : 'Confirm Rejection'}
+              </button>
+            </div>
           </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 };

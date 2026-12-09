@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { AlertCircle, Calendar, Clock, RefreshCw, User, X, XCircle } from 'lucide-react';
 import {
   formatAppointmentDateDisplay,
   formatDoctorDisplayName,
 } from '../../pages/patient/appointmentManagementModel';
+import { useDialogAccessibility } from './modalFocusTrap';
 
 const CancelAppointmentModal = ({
   appointment,
@@ -12,21 +13,15 @@ const CancelAppointmentModal = ({
   onConfirm,
   onClose,
 }) => {
+  const dialogRef = useRef(null);
   const keepButtonRef = useRef(null);
 
-  useEffect(() => {
-    if (!appointment) return undefined;
-    keepButtonRef.current?.focus();
-
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [appointment, onClose]);
+  useDialogAccessibility({
+    isOpen: Boolean(appointment),
+    dialogRef,
+    initialFocusRef: keepButtonRef,
+    onClose,
+  });
 
   if (!appointment) return null;
 
@@ -36,6 +31,7 @@ const CancelAppointmentModal = ({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="cancel-appointment-title"

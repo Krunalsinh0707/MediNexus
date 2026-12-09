@@ -355,6 +355,9 @@ def _db002_evidence(connection, database_url: str):
 
 def bootstrap(database_url: str) -> str:
     """Atomically create current models and stamp the single current Alembic head."""
+    if os.environ.get("HMS_DISPOSABLE_LAB_PROFILE", "windows_db002") != "windows_db002":
+        from scripts.linux_fresh_bootstrap import bootstrap_linux
+        return bootstrap_linux(database_url)
     database_url = require_fresh_postgres_url(database_url)
     validated_module_ddl()
     metadata = current_metadata()
@@ -384,7 +387,12 @@ def bootstrap(database_url: str) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    class LinuxParser(argparse.ArgumentParser):
+        def error(self, _message):
+            self.exit(2, "Invalid Linux bootstrap command\n")
+    parser_class = (LinuxParser if os.environ.get("HMS_DISPOSABLE_LAB_PROFILE", "windows_db002")
+                    != "windows_db002" else argparse.ArgumentParser)
+    parser = parser_class(description=__doc__)
     parser.add_argument(
         "--confirm-empty",
         action="store_true",
@@ -394,8 +402,14 @@ def main() -> int:
     if not args.confirm_empty:
         raise SystemExit("Refusing to continue without --confirm-empty.")
 
-    database_url = require_fresh_postgres_url(os.environ.get("HMS_FRESH_DATABASE_URL"))
-    head = bootstrap(database_url)
+    try:
+        database_url = require_fresh_postgres_url(os.environ.get("HMS_FRESH_DATABASE_URL"))
+        head = bootstrap(database_url)
+    except Exception:
+        if os.environ.get("HMS_DISPOSABLE_LAB_PROFILE", "windows_db002") != "windows_db002":
+            print("Linux initialization stopped; independently inspect state before retrying.", file=sys.stderr)
+            return 1
+        raise
     print(f"Fresh schema created and stamped at Alembic head {head}.")
     return 0
 

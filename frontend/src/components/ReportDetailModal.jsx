@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   X, Calendar, Building, User,
   AlertTriangle, ShieldCheck, Activity, Clock
@@ -73,6 +73,17 @@ const getParameterStatus = (key, rawValue) => {
 };
 
 const ReportDetailModal = ({ report, isOpen, onClose }) => {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !report) return null;
 
   const rawParams = report.extracted_parameters || report.parameters || {};
@@ -83,8 +94,14 @@ const ReportDetailModal = ({ report, isOpen, onClose }) => {
   const aiProb = parseModelProbability(report.ai_analysis?.probability);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm overflow-y-auto">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm overflow-y-auto"
+      onClick={onClose}
+    >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-detail-modal-title"
         className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-3xl w-full my-8 overflow-hidden transition-all"
         onClick={(e) => e.stopPropagation()}
       >
@@ -99,7 +116,7 @@ const ReportDetailModal = ({ report, isOpen, onClose }) => {
                 {riskBadge.label}
               </span>
             </div>
-            <h2 className="text-xl font-bold text-slate-900">{report.report_title}</h2>
+            <h2 id="report-detail-modal-title" className="text-xl font-bold text-slate-900">{report.report_title}</h2>
             <p className="text-xs text-slate-500 font-medium flex items-center gap-3">
               <span className="flex items-center gap-1">
                 <Building size={13} className="text-slate-400" />
@@ -119,6 +136,8 @@ const ReportDetailModal = ({ report, isOpen, onClose }) => {
           </div>
 
           <button
+            type="button"
+            aria-label="Close report details"
             onClick={onClose}
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
             title="Close"

@@ -876,3 +876,65 @@ Current recommendation (2026-12-07): Prepare INT-001B.2B normal browser/API work
 1. **Protected checkpoint (`CHECKPOINT-008R2` — fresh review required):** `CHECKPOINT-008R` stopped during review due to shared-cleanup-deadline and late-socket-disposal findings; submit the updated `INT-001B.1` / `INT-001B.1A` / `INT-001B.1B` / `INT-001B.1B.1` / `INT-001B.1B.2` scope for a fresh protected checkpoint review before live runs.
 2. **Then:** Authorize **`INT-001B.2`** standalone operator execution when available RAM meets `>= 2,048 MiB` (or run in small batches under satisfied memory gates).
 3. **Follow-on tasks:** Address modal `Tab` focus trapping in a separate frontend accessibility task and schedule **`BE-008`** (direct appointment `Idempotency-Key` + persistent operation reconciliation) after initial `INT-001` verification closes.
+
+## SYNC-001B Linux browser preparation (2026-12-08)
+
+Frontend source is integrated and validated offline (112 source tests, 28 CDP
+controller tests, targeted lint and 3,153-module Vite build). Browser E2E remains
+unrun. The current Ubuntu 24.04 Codespace has no Chrome/Chromium/Edge executable
+on PATH. For the next separately authorized browser task, obtain the official
+Stable `linux64` Chrome for Testing URL from
+`https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json`;
+download only `chrome`, validate archive integrity, extract into a private 0700
+directory outside Git, and inspect `chrome-linux64/deb.deps` plus `ldd` for missing
+libraries. Reserve at least 1 GiB free disk as a planning allowance. Do not use
+the Ubuntu 24.04 `chromium-browser` transitional Snap package for this isolated
+run. No browser or system package was installed in SYNC-001B.
+
+After separate installation authorization, a local operator can use these
+commands (replace `PRIVATE_BROWSER_ROOT` with a new 0700 directory outside Git):
+
+```bash
+mkdir -m 700 PRIVATE_BROWSER_ROOT
+curl -fsSLo PRIVATE_BROWSER_ROOT/versions.json https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json
+python3 - PRIVATE_BROWSER_ROOT/versions.json <<'BROWSER_URL'
+import json,sys
+stable=json.load(open(sys.argv[1]))['channels']['Stable']['downloads']['chrome']
+print(next(x['url'] for x in stable if x['platform']=='linux64'))
+BROWSER_URL
+# Use the printed official linux64 URL as BROWSER_URL after checking its host.
+curl -fL BROWSER_URL -o PRIVATE_BROWSER_ROOT/chrome-linux64.zip
+unzip -q PRIVATE_BROWSER_ROOT/chrome-linux64.zip -d PRIVATE_BROWSER_ROOT
+ldd PRIVATE_BROWSER_ROOT/chrome-linux64/chrome
+```
+
+Check `ldd` for `not found` and inspect `chrome-linux64/deb.deps` before any
+separately authorized system-package installation. Record a local SHA-256 and
+actual download/extraction sizes. Do not install ChromeDriver or Playwright for
+the existing Node WebSocket CDP controllers; they connect directly to port 9223.
+
+After separate authorization and fresh exact-target/zero-row preflight, use a
+protected process launcher with the restricted test-role URL/passfile, synthetic
+`SECRET_KEY` and HMAC keys, `PYTHON_DOTENV_DISABLED=1`, disabled seeding and
+`HMS_HOSPITAL_TIMEZONE=Asia/Kolkata`. Keep all secrets out of shell command text
+and logs. Launch only one API worker with
+`backend/.venv/bin/python -m uvicorn src.api:app --host 127.0.0.1 --port 8000 --workers 1`;
+launch `npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort`
+with `VITE_API_BASE_URL=http://127.0.0.1:8000`. Start one private browser
+profile with `chrome --headless=new --remote-debugging-address=127.0.0.1
+--remote-debugging-port=9223 --user-data-dir=PRIVATE_0700_PROFILE
+http://localhost:5173/appointments`. Check 2048/1792/1400/1100/512 MiB
+browser-stack RAM gates from INT-001B.2B/C before and after each process/tab.
+Do not forward database, API or CDP ports publicly.
+
+Run protected synthetic appointment and clinical-chat fixture lifecycle,
+INT-001B.2B/2C and QA-010B normal/browser response-loss matrices, patient,
+doctor and admin smoke, then INT-002 clinical chain when its specialist fixtures
+are authorized. Use `frontend/test_tools/int001b_appointment_response_loss_cli.js`
+and `qa010a2_cli.js` only with their explicit arming flags, exact local URL/ID,
+and independent read-only database effect checks. Preserve one-tab/one-worker
+limits; stop services, scoped fixture cleanup, independent all-role installed
+schema/zero-row proof and no-forward check at the end. Chrome remote debugging
+uses a separate profile; see
+https://developer.chrome.com/blog/remote-debugging-port and the official
+Chrome for Testing repository at https://github.com/GoogleChromeLabs/chrome-for-testing .

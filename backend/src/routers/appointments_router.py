@@ -219,6 +219,8 @@ def update_appointment_status(appointment_id: int, update: AppointmentStatusUpda
     elif user_role not in ['admin', 'hospital_admin']:
         raise HTTPException(status_code=403, detail="Not authorized")
 
+    if status_clean == "COMPLETED":
+        raise HTTPException(status_code=409, detail="Complete the linked encounter workflow first")
     refuse_linked_appointment_change(db, app.id)
     previous_status = app.status
     if status_clean not in APPOINTMENT_TRANSITIONS.get(previous_status, set()):

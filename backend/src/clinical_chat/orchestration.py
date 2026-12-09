@@ -383,7 +383,7 @@ class ClinicalChatOrchestrator:
             doctor_name=doctor_name
         )
 
-        db.commit()
+        db.flush()
         db.refresh(msg)
         return msg
 
@@ -427,7 +427,7 @@ class ClinicalChatOrchestrator:
             reason=notes or "Clinician acknowledged active escalation"
         )
 
-        db.commit()
+        db.flush()
         db.refresh(conversation)
         return conversation
 
@@ -483,7 +483,7 @@ class ClinicalChatOrchestrator:
             reason=reason or "Assigned clinician"
         )
 
-        db.commit()
+        db.flush()
         db.refresh(conversation)
         return conversation
 
@@ -529,7 +529,7 @@ class ClinicalChatOrchestrator:
             reason=reason
         )
 
-        db.commit()
+        db.flush()
         db.refresh(conversation)
         return conversation
 
@@ -570,7 +570,7 @@ class ClinicalChatOrchestrator:
             reason=resolution_notes or "Consultation clinically resolved"
         )
 
-        db.commit()
+        db.flush()
         db.refresh(conversation)
         return conversation
 

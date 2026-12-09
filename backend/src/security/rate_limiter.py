@@ -1,5 +1,7 @@
 import time
 import threading
+import ipaddress
+import os
 from typing import Dict, List
 from fastapi import Request, HTTPException, status
 
@@ -47,14 +49,43 @@ class InMemoryRateLimiter:
 limiter = InMemoryRateLimiter()
 
 def get_client_ip(request: Request) -> str:
-    """Extract real client IP considering reverse proxy headers."""
+    """Use forwarding headers only when every traversed hop is an explicit trusted proxy."""
+    peer = request.client.host if request.client else "unknown"
+    try:
+        trusted = [ipaddress.ip_network(value.strip(), strict=False)
+                   for value in os.getenv("HMS_TRUSTED_PROXY_CIDRS", "").split(",") if value.strip()]
+    except ValueError:
+        trusted = []
+    # Uvicorn may already have rewritten request.client from X-Forwarded-For.
+    # With no configured proxy, use one fixed bucket for forwarded requests.
+    if not trusted and (request.headers.get("x-forwarded-for") or request.headers.get("x-real-ip")):
+        return "untrusted-forwarded"
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return "invalid-peer"
+    if not any(peer_ip in network for network in trusted):
+        return str(peer_ip)
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        hops = [value.strip() for value in forwarded.split(",")]
+        if not hops or any(not value for value in hops):
+            return str(peer_ip)
+        for hop in reversed(hops):
+            try:
+                candidate = ipaddress.ip_address(hop)
+            except ValueError:
+                return str(peer_ip)
+            if not any(candidate in network for network in trusted):
+                return str(candidate)
+        return str(candidate)
     real_ip = request.headers.get("x-real-ip")
     if real_ip:
-        return real_ip.strip()
-    return request.client.host if request.client else "127.0.0.1"
+        try:
+            return str(ipaddress.ip_address(real_ip.strip()))
+        except ValueError:
+            pass
+    return str(peer_ip)
 
 def rate_limit(max_requests: int, window_seconds: int, scope: str = "global", prefix: str | None = None):
     """

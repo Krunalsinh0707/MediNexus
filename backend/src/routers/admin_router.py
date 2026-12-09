@@ -1,13 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException
 from typing import List, Optional
 import json
-import os
 import logging
 
 from src.database import get_db_connection, get_db
 from src.auth import get_current_admin
 from sqlalchemy.orm import Session
-from src.models import ModelRegistry, AuditLog
+from src.models import AuditLog, User
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +28,7 @@ async def get_admin_data(current_user=Depends(get_current_admin)):
     try:
         cursor = conn.cursor(dictionary=True)
         
-        cursor.execute("SELECT id, email, full_name, created_at FROM users WHERE role = 'user' ORDER BY created_at DESC")
+        cursor.execute("SELECT id, email, full_name, created_at FROM users WHERE role IN ('user', 'patient') ORDER BY created_at DESC")
         users = cursor.fetchall()
         
         cursor.execute("SELECT id, user_id, created_at, diabetes_prediction, risk_level, probability, bmi, glucose, blood_pressure, skin_thickness, insulin, diabetes_pedigree_function, age, 'diabetes' as type FROM patient_reports")
@@ -69,11 +68,11 @@ async def get_admin_data(current_user=Depends(get_current_admin)):
             user_history = reports_by_user.get(uid, [])
             user_history.sort(key=lambda x: str(x['created_at']), reverse=True)
 
-            latest_risk = "Low"
+            latest_risk = None
             age = None
             for r in user_history:
                 if r.get('type') == 'diabetes' and r.get('risk_level'):
-                    if not latest_risk or latest_risk == "Low":
+                    if latest_risk is None:
                         latest_risk = r['risk_level']
                 if not age and r.get('age'):
                     age = r['age']
@@ -116,7 +115,7 @@ async def get_admin_stats(db: Session = Depends(get_db), current_user=Depends(ge
     
     try:
         cursor = conn.cursor(dictionary=True)
-        cursor.execute("SELECT COUNT(*) as count FROM users WHERE role = 'user'")
+        cursor.execute("SELECT COUNT(*) as count FROM users WHERE role IN ('user', 'patient')")
         patient_count = cursor.fetchone()["count"]
         
         cursor.execute("SELECT COUNT(*) as count FROM patient_reports")
@@ -152,50 +151,29 @@ async def get_admin_stats(db: Session = Depends(get_db), current_user=Depends(ge
 
 @router.get("/admin/models")
 async def get_admin_models(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
-    MODELS_DIR = "models"
-    real_models = []
-    
-    for name, title in [("diabetes", "Diabetes Classifier"), ("heart", "Cardiac Risk Classifier"), ("hypertension", "Hypertension Predictor"), ("cbc", "CBC Pattern Analyzer")]:
-        meta_path = os.path.join(MODELS_DIR, f"{name}_metadata.json")
-        if os.path.exists(meta_path):
-            with open(meta_path, "r") as f:
-                meta = json.load(f)
-            real_models.append({
-                "name": title,
-                "algorithm": meta.get("algorithm", "RandomForestClassifier"),
-                "accuracy": round(meta.get("accuracy", 0.95) * 100, 1),
-                "precision": round(meta.get("precision", 0.94) * 100, 1),
-                "recall": round(meta.get("recall", 0.93) * 100, 1),
-                "f1_score": round(meta.get("f1_score", 0.93) * 100, 1),
-                "auc_roc": round(meta.get("auc_roc", 0.96) * 100, 1) if meta.get("auc_roc") else 96.0,
-                "status": "Active",
-                "lastTrained": "2026-08-04",
-                "color": "#0F9D8A" if name == "diabetes" else "#EF4444" if name == "heart" else "#6366F1" if name == "cbc" else "#F59E0B"
-            })
-            
-    if not real_models:
-        real_models = [
-            {"name": "Diabetes Classifier", "algorithm": "RandomForestClassifier", "accuracy": 95.5, "precision": 94.0, "recall": 93.5, "f1_score": 93.7, "auc_roc": 96.0, "status": "Active", "lastTrained": "2026-08-04", "color": "#0F9D8A"},
-            {"name": "Cardiac Risk Classifier", "algorithm": "RandomForestClassifier", "accuracy": 99.0, "precision": 98.5, "recall": 99.0, "f1_score": 98.7, "auc_roc": 99.8, "status": "Active", "lastTrained": "2026-08-04", "color": "#EF4444"},
-            {"name": "Hypertension Predictor", "algorithm": "GradientBoostingClassifier", "accuracy": 95.5, "precision": 95.0, "recall": 94.2, "f1_score": 94.6, "auc_roc": 98.9, "status": "Active", "lastTrained": "2026-08-04", "color": "#F59E0B"},
-            {"name": "CBC Pattern Analyzer", "algorithm": "MultiClassRandomForest", "accuracy": 97.9, "precision": 97.5, "recall": 97.2, "f1_score": 97.3, "auc_roc": 98.0, "status": "Active", "lastTrained": "2026-08-04", "color": "#6366F1"},
+    return {"models": [
+        {"name": title, "algorithm": None, "accuracy": None, "precision": None,
+         "recall": None, "f1_score": None, "auc_roc": None,
+         "status": "Unavailable", "lastTrained": None, "color": color}
+        for title, color in [
+            ("Diabetes Classifier", "#0F9D8A"), ("Cardiac Risk Classifier", "#EF4444"),
+            ("Hypertension Predictor", "#F59E0B"), ("CBC Pattern Analyzer", "#6366F1"),
         ]
-        
-    return {"models": real_models}
+    ]}
 
 
 @router.get("/admin/logs")
 async def get_admin_logs(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
-    logs = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(100).all()
+    logs = db.query(AuditLog, User.role).outerjoin(User, AuditLog.user_id == User.id).order_by(AuditLog.created_at.desc()).limit(100).all()
         
     return {
         "logs": [
             {
-                "user": f"Admin (ID: {l.user_id})" if l.user_id else "System",
+                "user": f"{role or 'Unknown'} (ID: {l.user_id})" if l.user_id else "System",
                 "action": l.action,
                 "time": l.created_at.strftime("%I:%M %p") if l.created_at else "Just now",
                 "status": l.status
             }
-            for l in logs
+            for l, role in logs
         ]
     }

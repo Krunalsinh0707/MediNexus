@@ -23,7 +23,6 @@ import aiHealthcareImg from '../assets/healthcare/ai/ai-healthcare.jpg';
 import digitalRecordsImg from '../assets/healthcare/reports/digital-records.jpg';
 import doctorConsultationImg from '../assets/healthcare/communication/doctor-patient-consultation.jpg';
 import emergencyCareImg from '../assets/healthcare/emergency/emergency-care.jpg';
-import analyticsImg from '../assets/healthcare/ai/analytics.jpg';
 import aiAssistantImg from '../assets/healthcare/ai/ai-assistant.jpg';
 
 // Department Assets
@@ -44,11 +43,13 @@ import generalMedicineImg from '../assets/healthcare/departments/general-medicin
 import './Landing.css';
 
 // Reusable animated Section component
+const MotionSection = motion.section;
+
 const Section = ({ children, className = '', delay = 0, id }) => {
   const ref = useRef(null);
   const inView = useInView(ref, { once: true, margin: '-60px' });
   return (
-    <motion.section
+    <MotionSection
       ref={ref}
       id={id}
       className={className}
@@ -57,7 +58,7 @@ const Section = ({ children, className = '', delay = 0, id }) => {
       transition={{ duration: 0.6, delay, ease: 'easeOut' }}
     >
       {children}
-    </motion.section>
+    </MotionSection>
   );
 };
 
@@ -172,7 +173,7 @@ const Landing = () => {
         if (isMounted && Array.isArray(deptsData) && deptsData.length > 0) {
           setDepartments(deptsData);
         }
-      } catch (err) {
+      } catch {
         // Graceful fallback to default verified departments
       }
 
@@ -182,7 +183,7 @@ const Landing = () => {
         if (isMounted && Array.isArray(docsData)) {
           setDoctors(docsData);
         }
-      } catch (err) {
+      } catch {
         // Doctors empty state handles this gracefully
       } finally {
         if (isMounted) setLoadingDoctors(false);

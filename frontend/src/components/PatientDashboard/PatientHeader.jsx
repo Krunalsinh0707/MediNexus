@@ -6,10 +6,18 @@ import {
 } from 'lucide-react';
 import api from '../../services/api';
 
-const PatientHeader = ({ user, onToggleSidebar, onSearchOpen }) => {
+const QUICK_LINKS = [
+  { label: 'My Appointments', path: '/appointments', icon: 'calendar' },
+  { label: 'Medical Reports & Laboratory Tests', path: '/reports', icon: 'reports' },
+  { label: 'Find Doctors & Specialists', path: '/doctors', icon: 'doctors' },
+  { label: 'Hospital Departments', path: '/departments', icon: 'departments' },
+];
+
+const PatientHeader = ({ user, onToggleSidebar }) => {
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifError, setNotifError] = useState('');
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const notifRef = useRef(null);
 
@@ -26,9 +34,12 @@ const PatientHeader = ({ user, onToggleSidebar, onSearchOpen }) => {
         if (isMounted && res.data) {
           setNotifications(res.data.notifications || []);
           setUnreadCount(res.data.unread_count || 0);
+          setNotifError('');
         }
-      } catch (err) {
-        // Silent fail for notifications
+      } catch {
+        if (isMounted) {
+          setNotifError('Notifications unavailable');
+        }
       }
     };
 
@@ -39,6 +50,18 @@ const PatientHeader = ({ user, onToggleSidebar, onSearchOpen }) => {
       clearInterval(interval);
     };
   }, []);
+
+  useEffect(() => {
+    if (!searchOpen && !showNotifMenu) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setSearchOpen(false);
+        setShowNotifMenu(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [searchOpen, showNotifMenu]);
 
   // Close notifications menu on outside click
   useEffect(() => {
@@ -63,13 +86,18 @@ const PatientHeader = ({ user, onToggleSidebar, onSearchOpen }) => {
   };
 
   const getInitials = (name) => {
-    if (!name) return 'KM';
+    if (!name) return 'P';
     const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) {
       return (parts[0][0] + parts[1][0]).toUpperCase();
     }
     return name.slice(0, 2).toUpperCase();
   };
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredQuickLinks = QUICK_LINKS.filter((item) =>
+    !normalizedQuery || item.label.toLowerCase().includes(normalizedQuery)
+  );
 
   const initials = getInitials(user?.full_name);
 
@@ -146,7 +174,11 @@ const PatientHeader = ({ user, onToggleSidebar, onSearchOpen }) => {
                 </div>
 
                 <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
-                  {notifications.length > 0 ? (
+                  {notifError ? (
+                    <div className="p-6 text-center text-rose-600 text-xs font-medium">
+                      {notifError}
+                    </div>
+                  ) : notifications.length > 0 ? (
                     notifications.map(n => (
                       <div 
                         key={n.id} 
@@ -234,34 +266,24 @@ const PatientHeader = ({ user, onToggleSidebar, onSearchOpen }) => {
 
             <div className="pt-3 space-y-1">
               <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">Quick Navigation</p>
-              <button 
-                onClick={() => { setSearchOpen(false); navigate('/appointments'); }}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
-              >
-                <Calendar size={15} className="text-[#0D9488]" />
-                <span>My Appointments</span>
-              </button>
-              <button 
-                onClick={() => { setSearchOpen(false); navigate('/reports'); }}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
-              >
-                <FileText size={15} className="text-[#0D9488]" />
-                <span>Medical Reports &amp; Laboratory Tests</span>
-              </button>
-              <button 
-                onClick={() => { setSearchOpen(false); navigate('/doctors'); }}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
-              >
-                <UserCheck size={15} className="text-[#0D9488]" />
-                <span>Find Doctors &amp; Specialists</span>
-              </button>
-              <button 
-                onClick={() => { setSearchOpen(false); navigate('/departments'); }}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
-              >
-                <Building size={15} className="text-[#0D9488]" />
-                <span>Hospital Departments</span>
-              </button>
+              {filteredQuickLinks.length === 0 ? (
+                <p className="px-3 py-4 text-xs text-slate-400">No matching destinations found.</p>
+              ) : (
+                filteredQuickLinks.map((item) => (
+                  <button
+                    key={item.path}
+                    type="button"
+                    onClick={() => { setSearchOpen(false); navigate(item.path); }}
+                    className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+                  >
+                    {item.icon === 'calendar' && <Calendar size={15} className="text-[#0D9488]" />}
+                    {item.icon === 'reports' && <FileText size={15} className="text-[#0D9488]" />}
+                    {item.icon === 'doctors' && <UserCheck size={15} className="text-[#0D9488]" />}
+                    {item.icon === 'departments' && <Building size={15} className="text-[#0D9488]" />}
+                    <span>{item.label}</span>
+                  </button>
+                ))
+              )}
             </div>
           </div>
         </div>

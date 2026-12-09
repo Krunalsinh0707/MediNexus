@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   canSubmitPharmacyAction, pharmacyActionLabel, pharmacyError, pharmacyTransitionPayload,
@@ -35,4 +36,9 @@ test('dispensing payload contains stock fields but no actor or prescription edit
 test('labels describe distinct review and dispensing events', () => {
   assert.equal(pharmacyActionLabel('ACCEPTED'), 'Accept prescription');
   assert.equal(pharmacyActionLabel('PARTIALLY_DISPENSED'), 'Record partial dispense');
+});
+
+test('pharmacy workspace status filter preserves canonical API enum values', () => {
+  const source = readFileSync(new URL('./pharmacy/PharmacyWorkspace.jsx', import.meta.url), 'utf8');
+  assert.match(source, /<option key=\{value\} value=\{value\}>\{value\.replaceAll\('_', ' '\)\}<\/option>/);
 });

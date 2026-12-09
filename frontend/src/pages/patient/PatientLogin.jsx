@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mail, Lock, Eye, EyeOff, AlertCircle, HeartPulse, ArrowRight } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, HeartPulse, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
-import mainLogo from '../../assets/logo.png';
+import { extractApiErrorMessage } from '../authFormUtils';
+
+const MotionDiv = motion.div;
 
 const PatientLogin = () => {
   const [identifier, setIdentifier] = useState('');
@@ -16,9 +18,12 @@ const PatientLogin = () => {
   const { login } = useAuth();
   const { showNotification } = useNotification();
   const navigate = useNavigate();
+  const location = useLocation();
+  const statusMessage = location.state?.message || '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
 
     const cleanId = identifier.trim();
@@ -44,12 +49,8 @@ const PatientLogin = () => {
         setError(err.message);
       } else if (err.response && err.response.status === 401) {
         setError('Email/phone or password is incorrect.');
-      } else if (err.response && err.response.status >= 500) {
-        setError('Unable to sign in right now. Please try again later.');
-      } else if (err.message && err.message.includes('Network Error')) {
-        setError('Unable to connect to the server. Check your connection and try again.');
       } else {
-        setError(err.message || 'Authentication failed. Please check your credentials.');
+        setError(extractApiErrorMessage(err, 'Authentication failed. Please check your credentials.'));
       }
     } finally {
       setIsLoading(false);
@@ -73,7 +74,7 @@ const PatientLogin = () => {
 
       {/* Main Login Card */}
       <main className="max-w-md w-full mx-auto my-auto">
-        <motion.div
+        <MotionDiv
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
@@ -84,9 +85,16 @@ const PatientLogin = () => {
             <p className="text-sm font-medium text-slate-500 mt-1.5">Access your health information and medical records</p>
           </div>
 
+          {statusMessage && !error && (
+            <div className="mb-6 p-4 rounded-2xl bg-teal-50 border border-teal-200 flex items-start gap-3 text-[#0F9D8A] text-xs font-semibold leading-relaxed" role="status">
+              <CheckCircle2 size={18} className="shrink-0 mt-0.5" />
+              <div>{statusMessage}</div>
+            </div>
+          )}
+
           <AnimatePresence>
             {error && (
-              <motion.div
+              <MotionDiv
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
@@ -95,7 +103,7 @@ const PatientLogin = () => {
               >
                 <AlertCircle size={18} className="shrink-0 mt-0.5 text-rose-500" />
                 <div>{error}</div>
-              </motion.div>
+              </MotionDiv>
             )}
           </AnimatePresence>
 
@@ -125,7 +133,7 @@ const PatientLogin = () => {
             {/* Password Field */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label htmlFor="patient-password" block className="text-xs font-bold text-slate-700">
+                <label htmlFor="patient-password" className="text-xs font-bold text-slate-700">
                   Password
                 </label>
                 <Link
@@ -189,7 +197,7 @@ const PatientLogin = () => {
               </Link>
             </p>
           </div>
-        </motion.div>
+        </MotionDiv>
 
         {/* Discreet Staff Access Links */}
         <div className="mt-6 text-center">

@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Stethoscope, Lock, Eye, EyeOff, AlertCircle, ShieldCheck, ArrowRight, UserCheck } from 'lucide-react';
+import { Stethoscope, Lock, Eye, EyeOff, AlertCircle, CheckCircle2, ShieldCheck, ArrowRight, UserCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotification } from '../../context/NotificationContext';
-import mainLogo from '../../assets/logo.png';
+import { extractApiErrorMessage } from '../authFormUtils';
+
+const MotionDiv = motion.div;
 
 const DoctorLogin = () => {
   const [identifier, setIdentifier] = useState('');
@@ -16,9 +18,12 @@ const DoctorLogin = () => {
   const { login } = useAuth();
   const { showNotification } = useNotification();
   const navigate = useNavigate();
+  const location = useLocation();
+  const statusMessage = location.state?.message || '';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isLoading) return;
     setError('');
 
     const cleanId = identifier.trim();
@@ -44,12 +49,8 @@ const DoctorLogin = () => {
         setError(err.message);
       } else if (err.response && err.response.status === 401) {
         setError('Clinical ID or password is incorrect.');
-      } else if (err.response && err.response.status >= 500) {
-        setError('Hospital authentication service is unavailable. Please try again.');
-      } else if (err.message && err.message.includes('Network Error')) {
-        setError('Unable to connect to the clinical server. Check network connectivity.');
       } else {
-        setError(err.message || 'Authentication failed. Please verify credentials.');
+        setError(extractApiErrorMessage(err, 'Authentication failed. Please verify credentials.'));
       }
     } finally {
       setIsLoading(false);
@@ -80,7 +81,7 @@ const DoctorLogin = () => {
 
       {/* Main Form Workstation */}
       <main className="max-w-md w-full mx-auto my-auto relative z-10">
-        <motion.div
+        <MotionDiv
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
@@ -95,9 +96,16 @@ const DoctorLogin = () => {
             <p className="text-xs font-semibold text-slate-500 mt-1">Professional access for authorized physicians and medical staff</p>
           </div>
 
+          {statusMessage && !error && (
+            <div className="mb-6 p-4 rounded-2xl bg-teal-50 border border-teal-200 flex items-start gap-3 text-[#0F9D8A] text-xs font-semibold leading-relaxed" role="status">
+              <CheckCircle2 size={18} className="shrink-0 mt-0.5" />
+              <div>{statusMessage}</div>
+            </div>
+          )}
+
           <AnimatePresence>
             {error && (
-              <motion.div
+              <MotionDiv
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
@@ -106,7 +114,7 @@ const DoctorLogin = () => {
               >
                 <AlertCircle size={18} className="shrink-0 mt-0.5 text-rose-500" />
                 <div>{error}</div>
-              </motion.div>
+              </MotionDiv>
             )}
           </AnimatePresence>
 
@@ -136,7 +144,7 @@ const DoctorLogin = () => {
             {/* Password Field */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label htmlFor="doctor-password" block className="text-xs font-bold text-slate-700">
+                <label htmlFor="doctor-password" className="text-xs font-bold text-slate-700">
                   Password
                 </label>
                 <Link
@@ -196,7 +204,7 @@ const DoctorLogin = () => {
             <ShieldCheck size={14} className="text-teal-600" />
             <span>Authorized clinical personnel only.</span>
           </div>
-        </motion.div>
+        </MotionDiv>
 
         {/* Secondary Portal Links */}
         <div className="mt-6 text-center">

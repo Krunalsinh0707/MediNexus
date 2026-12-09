@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { AlertCircle, Calendar, Clock, RefreshCw, User, X } from 'lucide-react';
 import AppointmentDateSlotFields from './AppointmentDateSlotFields';
 import {
@@ -7,6 +7,7 @@ import {
   formatDoctorDisplayName,
   validateRescheduleSelection,
 } from '../../pages/patient/appointmentManagementModel';
+import { useDialogAccessibility } from './modalFocusTrap';
 
 const RescheduleAppointmentModal = ({
   appointment,
@@ -23,21 +24,15 @@ const RescheduleAppointmentModal = ({
   onConfirm,
   onClose,
 }) => {
+  const dialogRef = useRef(null);
   const closeButtonRef = useRef(null);
 
-  useEffect(() => {
-    if (!appointment) return undefined;
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [appointment, onClose]);
+  useDialogAccessibility({
+    isOpen: Boolean(appointment),
+    dialogRef,
+    initialFocusRef: closeButtonRef,
+    onClose,
+  });
 
   if (!appointment) return null;
 
@@ -63,6 +58,7 @@ const RescheduleAppointmentModal = ({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="reschedule-appointment-title"

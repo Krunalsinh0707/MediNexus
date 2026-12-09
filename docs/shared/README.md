@@ -23,6 +23,7 @@ The repository is the durable project record. Conversations are temporary coordi
 | [DEPLOYMENT_GUIDE](DEPLOYMENT_GUIDE.md) | Source-defined startup and unresolved operations |
 | [CHANGELOG](CHANGELOG.md) | Coordinated task changes, not fabricated history |
 | [SESSION_CONTEXT](SESSION_CONTEXT.md) | Short resume point for the next session |
+| [GIT_SYNC_WORKFLOW](GIT_SYNC_WORKFLOW.md) | Protected Git baseline, task branches, review and merge procedure |
 
 ## Quick start and ownership
 

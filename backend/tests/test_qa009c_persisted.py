@@ -22,6 +22,7 @@ from disposable_lab_harness import (require_target, verify_identity, verify_sche
                                     verify_required_objects, verify_operation_objects,
                                     read_only_snapshot, require_empty_rows)
 from src.schema_registry import current_metadata
+from linux_persisted_guard import persisted_target, persisted_system_id, persisted_connect_args
 from src.models import User, Doctor, Department
 from src.database import get_db
 from src.auth import create_access_token
@@ -35,7 +36,6 @@ from src.schemas.clinical_chat import PatientWriteMessage
 
 pytestmark = pytest.mark.skipif(os.environ.get("HMS_QA009C_PERSISTED") != "1",
                                 reason="QA-009C persisted writes require explicit opt-in")
-SYSTEM_ID = "7713911594975124980"
 TABLES = tuple(current_metadata().tables)
 
 
@@ -45,7 +45,7 @@ def _checked(engine, *, read_only=False):
     try:
         if read_only:
             conn.execute(text("SET TRANSACTION READ ONLY"))
-        verify_identity(conn, engine.url, SYSTEM_ID)
+        verify_identity(conn, engine.url, persisted_system_id(target := persisted_target()), target=target)
         verify_schema_layout(conn, current_metadata())
         verify_required_objects(conn)
         verify_operation_objects(conn)
@@ -102,9 +102,10 @@ def _conversation(lab):
 @pytest.fixture
 def lab(monkeypatch):
     url = require_target()
-    engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5},
+    linux_target = persisted_target()
+    engine = create_engine(url, hide_parameters=True, connect_args=persisted_connect_args(linux_target),
                            pool_size=5, max_overflow=0)
-    before = read_only_snapshot(engine, url, TABLES, SYSTEM_ID)
+    before = read_only_snapshot(engine, url, TABLES, persisted_system_id(linux_target), target=linux_target)
     require_empty_rows(before)
     marker = uuid4().hex
     base = 1_500_000_000 + uuid4().int % 200_000_000
@@ -193,9 +194,9 @@ def lab(monkeypatch):
             conn.close()
             engine.dispose()
         # A new exact-target connection confirms that cleanup did not leave rows.
-        verify_engine = create_engine(url, hide_parameters=True, connect_args={"connect_timeout": 5})
+        verify_engine = create_engine(url, hide_parameters=True, connect_args=persisted_connect_args(linux_target))
         try:
-            require_empty_rows(read_only_snapshot(verify_engine, url, TABLES, SYSTEM_ID))
+            require_empty_rows(read_only_snapshot(verify_engine, url, TABLES, persisted_system_id(linux_target), target=linux_target))
         finally:
             verify_engine.dispose()
 

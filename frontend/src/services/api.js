@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-  baseURL: import.meta.env?.VITE_API_BASE_URL || 'http://127.0.0.1:8000',
+  baseURL: import.meta.env?.VITE_API_BASE_URL || (import.meta.env?.DEV ? '/api' : 'http://127.0.0.1:8000'),
   headers: {
     'Content-Type': 'application/json',
   },
@@ -17,15 +17,39 @@ api.interceptors.request.use((config) => {
   return Promise.reject(error);
 });
 
+const ADMIN_PORTAL_PREFIXES = [
+  '/admin',
+  '/pharmacy',
+  '/laboratory',
+  '/radiology',
+  '/inpatient',
+  '/nursing',
+  '/billing',
+  '/insurance',
+  '/inventory',
+  '/workforce',
+];
+
+const PUBLIC_AUTH_PATHS = new Set([
+  '/patient/login',
+  '/doctor/login',
+  '/admin/login',
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/verify-otp',
+  '/reset-password',
+  '/',
+]);
+
 api.interceptors.response.use((response) => response, (error) => {
   if (error.response && error.response.status === 401) {
     localStorage.removeItem('token');
     const path = window.location.pathname;
-    const isLoginPage = path === '/patient/login' || path === '/doctor/login' || path === '/admin/login' || path === '/login' || path === '/';
-    if (!isLoginPage) {
+    if (!PUBLIC_AUTH_PATHS.has(path)) {
       if (path.startsWith('/doctor')) {
         window.location.replace('/doctor/login');
-      } else if (path.startsWith('/admin')) {
+      } else if (ADMIN_PORTAL_PREFIXES.some((prefix) => path.startsWith(prefix))) {
         window.location.replace('/admin/login');
       } else {
         window.location.replace('/patient/login');

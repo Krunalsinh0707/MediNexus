@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { 
-  Building, Eye, Search, Calendar, Heart, Brain, Bone, 
-  Wind, Droplets, Activity, Zap
+import {
+  Building, Eye, Search, Calendar, Heart, Brain, Bone,
+  Wind, Droplets, Activity, Zap, AlertTriangle
 } from 'lucide-react';
 import { getDepartments } from '../../services/hospitalService';
 import DepartmentDetailsModal from '../../components/DepartmentDetailsModal';
@@ -23,27 +23,32 @@ const getDeptIcon = (code = '', name = '') => {
 const DepartmentsPage = () => {
   const navigate = useNavigate();
   const { deptSlug } = useParams();
-  
+
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [activeModalSlug, setActiveModalSlug] = useState(null);
   const [selectedDeptData, setSelectedDeptData] = useState(null);
 
-  useEffect(() => {
-    fetchDepts();
-  }, [deptSlug]);
+  const openDetailsModal = useCallback((dept) => {
+    const slug = dept.slug || dept.name.toLowerCase().replace(/\s+/g, '-');
+    setActiveModalSlug(slug);
+    setSelectedDeptData(dept);
+    setIsModalOpen(true);
+  }, []);
 
-  const fetchDepts = async () => {
+  const fetchDepts = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const data = await getDepartments();
       setDepartments(data || []);
-      
+
       if (deptSlug && data && data.length > 0) {
-        const matched = data.find(d => 
-          d.slug === deptSlug || 
+        const matched = data.find(d =>
+          d.slug === deptSlug ||
           d.name.toLowerCase().replace(/\s+/g, '-') === deptSlug.toLowerCase() ||
           d.code.toLowerCase() === deptSlug.toLowerCase()
         );
@@ -53,17 +58,15 @@ const DepartmentsPage = () => {
       }
     } catch (err) {
       console.error("Failed to load departments:", err);
+      setError('Unable to load hospital departments. Please retry.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [deptSlug, openDetailsModal]);
 
-  const openDetailsModal = (dept) => {
-    const slug = dept.slug || dept.name.toLowerCase().replace(/\s+/g, '-');
-    setActiveModalSlug(slug);
-    setSelectedDeptData(dept);
-    setIsModalOpen(true);
-  };
+  useEffect(() => {
+    fetchDepts();
+  }, [fetchDepts]);
 
   const filteredDepartments = departments.filter((d) => {
     const matchesSearch = 
@@ -107,6 +110,7 @@ const DepartmentsPage = () => {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
             <input
               type="text"
+              aria-label="Search medical departments"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search by department name or clinical specialty..."
@@ -118,6 +122,13 @@ const DepartmentsPage = () => {
             Showing <strong className="text-slate-800 font-bold">{filteredDepartments.length}</strong> of {departments.length} Clinical Specialties
           </div>
         </div>
+
+        {error && (
+          <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs font-bold text-rose-800">
+            <span className="flex items-center gap-2"><AlertTriangle size={16} /> {error}</span>
+            <button type="button" onClick={fetchDepts} className="underline shrink-0">Retry</button>
+          </div>
+        )}
 
         {/* Department Grid - Balanced 3-column layout */}
         {loading ? (
