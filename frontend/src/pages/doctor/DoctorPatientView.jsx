@@ -1,13 +1,18 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
-  User, Calendar, FileText, Activity, ShieldCheck,
-  MessageSquare, Send, PlusCircle, AlertTriangle, CheckCircle2,
-  Clock, Heart, Droplets, ChevronLeft, Phone, Mail, Stethoscope, RefreshCw
+  Calendar, FileText, Activity, ShieldCheck,
+  MessageSquare, Send, PlusCircle, AlertTriangle,
+  ChevronLeft, Phone, Mail, RefreshCw, Edit3, Eye
 } from 'lucide-react';
 import { getPatientClinicalSummary, getConversationWithPatient, sendMessageToPatient, getDoctorProfile } from '../../services/hospitalService';
-import { getPatientReports, createHospitalReport } from '../../services/medicalReportsService';
+import {
+  amendReportReview,
+  createHospitalReport,
+  getPatientReports
+} from '../../services/medicalReportsService';
 import AIAnalysisCard from '../../components/AIAnalysisCard';
+import ReportDetailModal from '../../components/ReportDetailModal';
 import EncounterHistory from './EncounterHistory';
 import MedicalHistoryTimeline from '../../components/MedicalHistoryTimeline';
 import { clinicalWriteError } from '../clinicalWriteErrors';
@@ -15,6 +20,13 @@ import {
   EMPTY_REPORT_PARAMETERS,
   validateAndBuildHospitalReportPayload,
 } from './doctorPatientViewModel';
+import {
+  buildInitialParameterCorrectionRows,
+  buildMeasurementRows,
+  getProvenanceBadgeMeta,
+  serializeParameterCorrections,
+  validateReviewAmendmentPayload,
+} from '../../reports/medicalReportWorkflow';
 
 const DoctorPatientView = () => {
   const { patientId } = useParams();
@@ -22,11 +34,27 @@ const DoctorPatientView = () => {
   const [patient, setPatient] = useState(null);
   const [doctorProfile, setDoctorProfile] = useState(null);
   const [reports, setReports] = useState([]);
+  const [reportsError, setReportsError] = useState('');
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [chartError, setChartError] = useState('');
   const [sectionError, setSectionError] = useState('');
   const [activeTab, setActiveTab] = useState('reports'); // 'reports', 'consultations', 'messages', 'new_report'
+
+  // Report Detail Modal
+  const [detailReport, setDetailReport] = useState(null);
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
+
+  // Signed Review Amendment State
+  const [amendingReportId, setAmendingReportId] = useState(null);
+  const [amendStatus, setAmendStatus] = useState('MODIFIED');
+  const [amendNotes, setAmendNotes] = useState('');
+  const [amendAssessment, setAmendAssessment] = useState('');
+  const [amendReason, setAmendReason] = useState('');
+  const [amendCorrectionRows, setAmendCorrectionRows] = useState([]);
+  const [amendSubmitting, setAmendSubmitting] = useState(false);
+  const [amendFeedback, setAmendFeedback] = useState(null);
+  const amendInFlightRef = useRef(false);
 
   // Messaging state
   const [newMessage, setNewMessage] = useState('');
@@ -54,6 +82,7 @@ const DoctorPatientView = () => {
     setLoading(true);
     setChartError('');
     setSectionError('');
+    setReportsError('');
     try {
       const patData = await getPatientClinicalSummary(patientId);
       setPatient(patData);
@@ -66,8 +95,13 @@ const DoctorPatientView = () => {
         const [repData, msgData, docData] = await Promise.allSettled([
           getPatientReports(patientId), getConversationWithPatient(patientId), getDoctorProfile()
         ]);
-        setReports(repData.status === 'fulfilled' ? repData.value || [] : []);
-        setMessages(msgData.status === 'fulfilled' ? msgData.value || [] : []);
+        if (repData.status === 'fulfilled') {
+          setReports(Array.isArray(repData.value) ? repData.value : []);
+        } else {
+          setReports([]);
+          setReportsError('Unable to load patient medical reports. Refresh to retry.');
+        }
+        setMessages(msgData.status === 'fulfilled' && Array.isArray(msgData.value) ? msgData.value : []);
         setDoctorProfile(docData.status === 'fulfilled' ? docData.value : null);
         if (repData.status === 'rejected' || msgData.status === 'rejected' || docData.status === 'rejected') {
           setSectionError('Some clinical sections or clinician profile details could not be loaded. Refresh the chart before relying on them.');
@@ -87,6 +121,67 @@ const DoctorPatientView = () => {
   useEffect(() => {
     loadAllPatientData();
   }, [loadAllPatientData]);
+
+  const openAmendmentEditor = (report) => {
+    setAmendingReportId(report.id);
+    setAmendStatus(report.doctor_review?.review_status || 'MODIFIED');
+    setAmendNotes(report.doctor_review?.clinical_notes || '');
+    setAmendAssessment(report.doctor_review?.final_assessment || '');
+    setAmendReason('');
+    setAmendCorrectionRows(
+      buildInitialParameterCorrectionRows(
+        report.doctor_review?.corrected_parameters || report.extracted_parameters || {}
+      )
+    );
+    setAmendFeedback(null);
+  };
+
+  const handleSubmitAmendment = async (e, report) => {
+    e.preventDefault();
+    if (amendSubmitting || amendInFlightRef.current) return;
+
+    const serialized = serializeParameterCorrections(amendCorrectionRows);
+    if (!serialized.ok) {
+      setAmendFeedback({ type: 'error', text: serialized.error });
+      return;
+    }
+
+    const validation = validateReviewAmendmentPayload({
+      expectedRevisionNumber: report.doctor_review?.revision_number || 1,
+      reviewStatus: amendStatus,
+      clinicalNotes: amendNotes,
+      finalAssessment: amendAssessment,
+      correctedParameters: serialized.correctedParameters,
+      amendmentReason: amendReason,
+    });
+    if (!validation.ok) {
+      setAmendFeedback({ type: 'error', text: validation.error });
+      return;
+    }
+
+    amendInFlightRef.current = true;
+    setAmendSubmitting(true);
+    setAmendFeedback(null);
+    try {
+      await amendReportReview(report.id, validation.payload);
+      setAmendFeedback({ type: 'success', text: 'Signed review amendment appended successfully.' });
+      setAmendingReportId(null);
+      const updatedReports = await getPatientReports(patientId);
+      setReports(Array.isArray(updatedReports) ? updatedReports : []);
+    } catch (err) {
+      const status = err?.response?.status;
+      setAmendFeedback({
+        type: 'error',
+        text:
+          status === 409
+            ? 'This signed review changed concurrently. Reload the chart before signing a new revision.'
+            : clinicalWriteError(err, 'review'),
+      });
+    } finally {
+      amendInFlightRef.current = false;
+      setAmendSubmitting(false);
+    }
+  };
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
@@ -204,8 +299,8 @@ const DoctorPatientView = () => {
       )}
       {/* Navigation breadcrumb */}
       <div className="flex items-center justify-between">
-        <Link 
-          to="/doctor/appointments" 
+        <Link
+          to="/doctor/appointments"
           className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-900 transition-colors"
         >
           <ChevronLeft size={16} /> Back to Appointments Roster
@@ -255,6 +350,7 @@ const DoctorPatientView = () => {
 
           {hasClinicalAccess && <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={() => setActiveTab('new_report')}
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F9D8A] hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
             >
@@ -262,6 +358,7 @@ const DoctorPatientView = () => {
               <span>Issue Hospital Report</span>
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab('messages')}
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
             >
@@ -303,11 +400,12 @@ const DoctorPatientView = () => {
           const isSelected = activeTab === tab.id;
           return (
             <button
+              type="button"
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-                isSelected 
-                  ? 'bg-slate-900 text-white shadow-xs' 
+                isSelected
+                  ? 'bg-slate-900 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
@@ -328,12 +426,39 @@ const DoctorPatientView = () => {
       {/* TAB 1: Medical Reports & AI Analysis */}
       {activeTab === 'reports' && (
         <div className="space-y-4">
-          {reports.length === 0 ? (
+          {amendFeedback && (
+            <div
+              role={amendFeedback.type === 'error' ? 'alert' : 'status'}
+              className={`p-3 rounded-xl text-xs font-bold border ${
+                amendFeedback.type === 'error'
+                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              {amendFeedback.text}
+            </div>
+          )}
+
+          {reportsError ? (
+            <div role="alert" className="bg-rose-50 p-6 rounded-3xl border border-rose-200 text-center space-y-2 text-rose-800">
+              <AlertTriangle size={28} className="mx-auto" />
+              <h3 className="text-sm font-bold">Unable to Load Patient Medical Reports</h3>
+              <p className="text-xs">{reportsError}</p>
+              <button
+                type="button"
+                onClick={loadAllPatientData}
+                className="px-4 py-2 bg-white border border-rose-200 rounded-xl text-xs font-bold"
+              >
+                Retry Chart
+              </button>
+            </div>
+          ) : reports.length === 0 ? (
             <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center text-slate-400">
               <FileText size={40} className="mx-auto mb-2 opacity-30 text-slate-500" />
               <h3 className="text-sm font-bold text-slate-700">No Medical Reports on File</h3>
               <p className="text-xs text-slate-400 mt-1">This patient has no uploaded or hospital diagnostic reports yet.</p>
               <button
+                type="button"
                 onClick={() => setActiveTab('new_report')}
                 className="mt-4 px-4 py-2 bg-[#0F9D8A] text-white rounded-xl text-xs font-bold"
               >
@@ -341,75 +466,184 @@ const DoctorPatientView = () => {
               </button>
             </div>
           ) : (
-            reports.map((r) => (
-              <div key={r.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-[#0F9D8A]">
-                        {r.report_source === 'hospital' ? 'Hospital Issued Report' : 'External Diagnostic Upload'}
-                      </span>
-                      <span className="text-slate-300">•</span>
-                      <span className="text-[11px] font-medium text-slate-400">Date: {r.report_date || r.created_at}</span>
-                    </div>
-                    <h3 className="text-base font-extrabold text-slate-900 mt-0.5">{r.report_title}</h3>
-                  </div>
+            reports.map((r) => {
+              const rows = buildMeasurementRows({
+                extractedParameters: r.extracted_parameters || {},
+                doctorReview: r.doctor_review,
+                reportSource: r.report_source || 'existing_upload',
+              });
+              const isAmendingThis = amendingReportId === r.id;
 
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-700 uppercase tracking-wider">
-                      Status: {r.status}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Extracted Lab Parameters if any */}
-                {r.extracted_parameters && Object.keys(r.extracted_parameters).length > 0 && (
-                  <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
-                    <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 mb-2">
-                      Extracted Diagnostic Values
-                    </h4>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                      {Object.entries(r.extracted_parameters).map(([key, val]) => (
-                        <div key={key} className="bg-white p-2 rounded-xl border border-slate-200">
-                          <span className="block text-[9px] uppercase font-bold text-slate-400">{key.replace(/_/g, ' ')}</span>
-                          <span className="text-xs font-extrabold text-slate-800">{String(val)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* AI Pre-Analysis Card */}
-                {r.ai_analysis && (
-                  <AIAnalysisCard analysis={r.ai_analysis} />
-                )}
-
-                {/* Doctor Clinical Review */}
-                {r.doctor_review && (
-                  <div className="bg-teal-50/70 p-4 rounded-2xl border border-teal-200 space-y-1.5">
-                    <div className="flex items-center justify-between">
+              return (
+                <div key={r.id} className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs space-y-4">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
                       <div className="flex items-center gap-2">
-                        <ShieldCheck size={16} className="text-[#0F9D8A]" />
-                        <h4 className="text-xs font-black uppercase tracking-wider text-teal-900">
-                          Finalized Doctor Decision: {r.doctor_review.review_status}
-                        </h4>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-[#0F9D8A]">
+                          {r.report_source === 'hospital' ? 'Hospital Issued Report' : 'External Diagnostic Upload'}
+                        </span>
+                        <span className="text-slate-300">•</span>
+                        <span className="text-[11px] font-medium text-slate-400">Date: {r.report_date || r.created_at}</span>
                       </div>
-                      <span className="text-[10px] text-teal-700 font-semibold">{r.doctor_review.reviewed_at}</span>
+                      <h3 className="text-base font-extrabold text-slate-900 mt-0.5">{r.report_title}</h3>
                     </div>
-                    {r.doctor_review.final_assessment && (
-                      <p className="text-xs font-bold text-teal-950">
-                        Assessment: {r.doctor_review.final_assessment}
-                      </p>
-                    )}
-                    {r.doctor_review.clinical_notes && (
-                      <p className="text-xs text-teal-800">
-                        Clinical Observation: {r.doctor_review.clinical_notes}
-                      </p>
-                    )}
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-slate-100 text-slate-700 uppercase tracking-wider">
+                        Status: {r.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDetailReport(r);
+                          setIsDetailOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold bg-slate-900 text-white hover:bg-slate-800"
+                      >
+                        <Eye size={12} />
+                        <span>View Details</span>
+                      </button>
+                    </div>
                   </div>
-                )}
-              </div>
-            ))
+
+                  {/* Extracted / Verified Parameters */}
+                  {rows.length > 0 && (
+                    <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                      <h4 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 mb-2">
+                        Diagnostic Parameters & Provenance
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
+                        {rows.map((row) => {
+                          const badge = getProvenanceBadgeMeta(row.provenance);
+                          return (
+                            <div key={row.key} className="bg-white p-2.5 rounded-xl border border-slate-200 space-y-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="block text-[9px] uppercase font-bold text-slate-500 truncate">{row.label}</span>
+                                <span className={`text-[8px] font-bold px-1 py-0.5 rounded border ${badge.badgeClass}`}>
+                                  {badge.label}
+                                </span>
+                              </div>
+                              <span className={`text-xs font-extrabold block ${row.isMissing ? 'text-amber-700' : 'text-slate-900'}`}>
+                                {row.displayValue}{row.unit ? ` ${row.unit}` : ''}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* AI Pre-Analysis Card */}
+                  {r.ai_analysis && (
+                    <AIAnalysisCard analysis={r.ai_analysis} reportType={r.report_type} />
+                  )}
+
+                  {/* Signed Doctor Clinical Review (Read-only + Append-only Amendment) */}
+                  {r.doctor_review && (
+                    <div className="bg-teal-50/70 p-4 rounded-2xl border border-teal-200 space-y-2.5">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck size={16} className="text-[#0F9D8A]" />
+                          <h4 className="text-xs font-black uppercase tracking-wider text-teal-900">
+                            Signed Review (Read-Only): {r.doctor_review.review_status}
+                            {r.doctor_review.revision_number ? ` • Rev #${r.doctor_review.revision_number}` : ''}
+                          </h4>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-[10px] text-teal-700 font-semibold">{r.doctor_review.reviewed_at}</span>
+                          <button
+                            type="button"
+                            onClick={() => (isAmendingThis ? setAmendingReportId(null) : openAmendmentEditor(r))}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-teal-300 text-teal-900 text-[11px] font-bold hover:bg-teal-100"
+                          >
+                            <Edit3 size={11} />
+                            <span>{isAmendingThis ? 'Cancel Amendment' : 'Amend Signed Review'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {r.doctor_review.final_assessment && (
+                        <p className="text-xs font-bold text-teal-950">
+                          Assessment: {r.doctor_review.final_assessment}
+                        </p>
+                      )}
+                      {r.doctor_review.clinical_notes && (
+                        <p className="text-xs text-teal-800">
+                          Clinical Observation: {r.doctor_review.clinical_notes}
+                        </p>
+                      )}
+
+                      {isAmendingThis && (
+                        <form onSubmit={(e) => handleSubmitAmendment(e, r)} className="mt-3 pt-3 border-t border-teal-200 space-y-3 bg-white p-4 rounded-xl">
+                          <p className="text-[11px] font-bold text-slate-700">
+                            Append Signed Amendment (Expected Base Revision #{r.doctor_review.revision_number || 1}; original record remains immutable)
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">Amended Status</label>
+                              <select
+                                value={amendStatus}
+                                onChange={(e) => setAmendStatus(e.target.value)}
+                                className="w-full p-2 border border-slate-200 rounded-lg text-xs"
+                              >
+                                <option value="APPROVED">APPROVED</option>
+                                <option value="MODIFIED">MODIFIED</option>
+                                <option value="REJECTED">REJECTED</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">Amendment Reason *</label>
+                              <input
+                                type="text"
+                                required
+                                value={amendReason}
+                                onChange={(e) => setAmendReason(e.target.value)}
+                                placeholder="Reason for signed revision..."
+                                className="w-full p-2 border border-slate-200 rounded-lg text-xs"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">Final Assessment Snapshot</label>
+                            <input
+                              type="text"
+                              value={amendAssessment}
+                              onChange={(e) => setAmendAssessment(e.target.value)}
+                              className="w-full p-2 border border-slate-200 rounded-lg text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-600 mb-1">Clinical Notes Snapshot</label>
+                            <textarea
+                              rows={2}
+                              value={amendNotes}
+                              onChange={(e) => setAmendNotes(e.target.value)}
+                              className="w-full p-2 border border-slate-200 rounded-lg text-xs"
+                            />
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setAmendingReportId(null)}
+                              className="px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-bold"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={amendSubmitting}
+                              className="px-4 py-1.5 bg-[#0F9D8A] text-white rounded-lg text-xs font-bold disabled:opacity-50"
+                            >
+                              {amendSubmitting ? 'Signing Amendment...' : 'Sign Revision'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       )}
@@ -530,7 +764,7 @@ const DoctorPatientView = () => {
               Issue Official Hospital Diagnostic Report
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Draft an authorized clinical report with diagnostic parameters. The system will automatically trigger AI cross-validation and attach it to the patient's permanent record.
+              Draft an authorized clinical report with diagnostic parameters and clinical impression.
             </p>
           </div>
 
@@ -626,6 +860,14 @@ const DoctorPatientView = () => {
           </form>
         </div>
       )}
+
+      <ReportDetailModal
+        report={detailReport}
+        reportCategory="medical_report"
+        actorRole="doctor"
+        isOpen={isDetailOpen}
+        onClose={() => setIsDetailOpen(false)}
+      />
     </div>
   );
 };

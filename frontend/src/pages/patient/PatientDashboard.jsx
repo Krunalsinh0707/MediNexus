@@ -44,6 +44,7 @@ const PatientDashboard = () => {
 
   // Local data state
   const [reports, setReports] = useState([]);
+  const [reportsError, setReportsError] = useState('');
   const [appointments, setAppointments] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -76,6 +77,7 @@ const PatientDashboard = () => {
       const rejectedCount = results.filter((r) => r.status === 'rejected').length;
 
       setReports(repRes.status === 'fulfilled' && Array.isArray(repRes.value) ? repRes.value : []);
+      setReportsError(repRes.status === 'rejected' ? 'Unable to load medical reports.' : '');
       setAppointments(appRes.status === 'fulfilled' && Array.isArray(appRes.value) ? appRes.value : []);
       setDoctors(docRes.status === 'fulfilled' && Array.isArray(docRes.value) ? docRes.value : []);
       setDepartments(deptRes.status === 'fulfilled' && Array.isArray(deptRes.value) ? deptRes.value : []);
@@ -237,6 +239,9 @@ const PatientDashboard = () => {
                 {/* SECTION 12: Medical Reports */}
                 <MedicalReports
                   reports={reports}
+                  loading={initialLoading}
+                  error={reportsError}
+                  onRetry={handleManualRefresh}
                   onViewReport={handleOpenReportDetail}
                   onSubmitReportToDoctor={handleOpenSubmitModal}
                 />
@@ -276,6 +281,9 @@ const PatientDashboard = () => {
       {/* ── MODALS: REPORT DETAIL & REPORT SUBMISSION TO DOCTOR ── */}
       <ReportDetailModal
         report={selectedReport}
+        reportCategory="medical_report"
+        actorRole={user?.role || 'patient'}
+        currentUserId={user?.id ?? user?.user_id ?? null}
         isOpen={isReportModalOpen}
         onClose={() => setIsReportModalOpen(false)}
       />

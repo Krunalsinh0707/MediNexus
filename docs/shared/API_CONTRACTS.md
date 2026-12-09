@@ -8,6 +8,15 @@
 - `POST /medical-reports/{report_id}/review` persists nonempty `corrected_parameters` in an immediate signed append-only revision 2, within the original review/audit/notification transaction, because the immutable original review table has no correction column. The response now includes `revision_number` (`2` with initial corrections, otherwise `1`). Later amendments continue through `/review/revisions` with the current expected revision and return 409 on stale input. No schema migration is required. Corrections must be finite JSON and at most 16,384 serialized characters.
 - `POST /cbc/upload-report` still accepts the same upload types, removes its temporary file on success/failure, and now returns `{"cbc": {...}, "interpretation": null, "validation_status": "NEEDS_REVIEW"}`. Uploaded OCR is not automatically scored or indexed into RAG. Frontend consumers should show review required instead of a health score.
 
+## QA-BATCH-03A historical frontend planning note (superseded by QA-BATCH-03B) (2026-12-09)
+
+- **Existing verified source contracts (inspected on `development/codespaces-baseline`):**
+  - `POST /medical-reports/upload`: `.pdf`, `.png`, `.jpg`, `.jpeg`, matching MIME, magic bytes, non-empty, `<= 10 MB`, `10/60s`. Runs `extract_parameters_from_pdf` on `.pdf` only; non-PDF images store `extracted_parameters = {}` (`status: "UPLOADED"`). Upload ambiguity (500/503/network/post-transfer cancel) must direct the user to check `GET /medical-reports/my` rather than blindly retrying.
+  - `GET /medical-reports/my`, `GET /medical-reports/doctor/queue`, `GET /medical-reports/patient/{patient_id}`: existing field differences (`extracted_json` in `/doctor/queue` vs `extracted_parameters` in `/my` and `/patient/{id}`).
+  - `POST /medical-reports/{report_id}/review`, `GET /medical-reports/{report_id}/review/revisions`, `POST /medical-reports/{report_id}/review/revisions`, `POST /medical-reports/{report_id}/request-review`.
+  - `GET /reports/pdf/{report_type}/{report_id}`: legacy screening types (`diabetes`, `heart`, `hypertension`, `cbc`) for owning `current_user.user_id` only.
+- **Proposed endpoints for Codex (not yet enabled in frontend):** `GET /medical-reports/{report_id}/file` (authorized original-document retrieval), `GET /medical-reports/{report_id}/pdf` (`MedicalReport` PDF export), image OCR activation, structured measurement/confidence projection, and `DoctorReviewCreate.corrected_parameters` persistence. See [BACKEND_HANDOFF](BACKEND_HANDOFF.md).
+
 ## QA-BATCH-02 emergency and appointment contract (2026-12-09)
 
 - `POST /emergency/request`: patient/user role only; explicit patient-reported `severity` (`LOW|MEDIUM|HIGH|CRITICAL`) and nonblank `symptoms` required. Returns `emergency_id`, `status: REQUESTED` and a submission-for-review message. It does not claim clinical triage or guaranteed notification. `GET /emergency/my` is patient/user only and owner scoped.

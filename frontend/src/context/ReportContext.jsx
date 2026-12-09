@@ -1,9 +1,6 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
-
-const ReportContext = createContext();
-
-export const useReports = () => useContext(ReportContext);
+import { ReportContext } from './useReports';
 
 export const ReportProvider = ({ children }) => {
   const [reports, setReports] = useState([]);
@@ -13,48 +10,52 @@ export const ReportProvider = ({ children }) => {
   const fetchAllHistory = useCallback(async () => {
     setLoading(true);
     try {
-      const [diabetesRes, heartRes, htnRes, cbcRes] = await Promise.all([
-        api.get('/reports/history').catch(() => ({ data: { reports: [] } })),
-        api.get('/heart/history').catch(() => ({ data: { reports: [] } })),
-        api.get('/hypertension/history').catch(() => ({ data: { reports: [] } })),
-        api.get('/cbc/history').catch(() => ({ data: { reports: [] } }))
+      const [diabetesRes, heartRes, htnRes, cbcRes] = await Promise.allSettled([
+        api.get('/reports/history'),
+        api.get('/heart/history'),
+        api.get('/hypertension/history'),
+        api.get('/cbc/history'),
       ]);
 
-      const safeExtract = (res) => {
-        const d = res?.data;
+      const safeExtract = (settledRes) => {
+        if (settledRes?.status !== 'fulfilled') return [];
+        const d = settledRes.value?.data;
         if (Array.isArray(d)) return d;
         if (d?.reports && Array.isArray(d.reports)) return d.reports;
         return [];
       };
 
+      const rejectedCount = [diabetesRes, heartRes, htnRes, cbcRes].filter(
+        (res) => res.status === 'rejected'
+      ).length;
+
       const merged = [
-        ...safeExtract(diabetesRes).map(r => ({ 
-          ...r, 
-          type: 'diabetes', 
+        ...safeExtract(diabetesRes).map((r) => ({
+          ...r,
+          type: 'diabetes',
           category: 'Diabetes',
-          probability: r.probability || (r.outputs?.ml_model_insights?.probability)
+          probability: r.probability ?? r.outputs?.ml_model_insights?.probability ?? null,
         })),
-        ...safeExtract(heartRes).map(r => ({ 
-          ...r, 
-          type: 'heart', 
+        ...safeExtract(heartRes).map((r) => ({
+          ...r,
+          type: 'heart',
           category: 'Cardiovascular',
-          probability: r.probability 
+          probability: r.probability ?? null,
         })),
-        ...safeExtract(htnRes).map(r => ({ 
-          ...r, 
-          type: 'hypertension', 
+        ...safeExtract(htnRes).map((r) => ({
+          ...r,
+          type: 'hypertension',
           category: 'Hypertension',
-          probability: r.probability 
+          probability: r.probability ?? null,
         })),
-        ...safeExtract(cbcRes).map(r => ({ 
-          ...r, 
-          type: 'cbc', 
+        ...safeExtract(cbcRes).map((r) => ({
+          ...r,
+          type: 'cbc',
           category: 'CBC Analysis',
-          probability: r.interpretation?.ml_model_insights?.probability || r.probability
-        }))
+          probability: r.interpretation?.ml_model_insights?.probability ?? r.probability ?? null,
+        })),
       ];
 
-      // Sort by latest first
       merged.sort((a, b) => {
         const dateA = new Date(a.created_at || 0);
         const dateB = new Date(b.created_at || 0);
@@ -62,7 +63,13 @@ export const ReportProvider = ({ children }) => {
       });
 
       setReports(merged);
-      setError(null);
+      if (rejectedCount === 4) {
+        setError('Unable to retrieve legacy screening history. Please retry.');
+      } else if (rejectedCount > 0) {
+        setError('Some legacy screening history records could not be synchronized.');
+      } else {
+        setError(null);
+      }
     } catch (err) {
       console.error('Failed to fetch history:', err);
       setError('Some medical records could not be synchronized.');
@@ -88,9 +95,8 @@ export const ReportProvider = ({ children }) => {
       else if (type === 'heart') endpoint = '/heart/save';
       else if (type === 'hypertension') endpoint = '/hypertension/save';
       else if (type === 'cbc') endpoint = '/cbc/save';
-      
+
       await api.post(endpoint, payload);
-      // Wait a tiny bit then refresh to ensure DB sync
       setTimeout(fetchAllHistory, 500);
       return { success: true };
     } catch (err) {

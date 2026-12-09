@@ -9,6 +9,17 @@
 - After the final native test, one independent installed verifier invocation returned generic `INDEPENDENT_VERIFICATION_FAILED` while the disposable container remained running. A read-only diagnostic invocation then passed, followed by a full independent installed verifier with 104 tables, 1,081 columns and zero rows. The transient cause was not established; no database write or repair was attempted during investigation.
 - After moving OS resource limits into the child worker to avoid thread-pool `preexec_fn` risk, and marking text truncation PARTIAL, the focused extraction/upload selection (`test_qa_batch_03b.py`, `test_medical_report_upload_status.py`, `test_file_upload_security.py`) passed 22/22. AST parsing of 12 changed Python files, `git diff --check`, and the tracked-upload guard passed. No application database, service restart, frontend implementation edit, schema migration, real document, ML inference or RAG indexing occurred.
 
+## QA-BATCH-03A / GIT-SYNC-003A — 2026-12-09 (`feature/frontend-report-workflow` on `2c70825`)
+
+- Cloned `development/codespaces-baseline` (`2c708255acbce08d0f4f9ab1b427532ee8fe4f00`, tree `9747e15b8a94f4da2c60a766232f24f7e3c21c9d`) cleanly to `D:\PROJECTS\MediNexus-Development`, configured repo-local `http.sslBackend=openssl` and `http.sslVerify=true`, and verified `qa-batch-03a-change-package-20261209.zip` SHA-256 `a5e7318b87e0332bc66d9c33a089e40d8a4f88c77b466bfc23bd50ab6ae2206d`.
+- Reconciled 17 frontend files and 7 shared documentation files (preserving all Codespaces auth/proxy/emergency/appointment/encounter/transaction updates and adding `classifyUploadOutcomeOnError` ambiguous post-transfer/cancel safety without automatic or blind immediate retry).
+- Installed frontend dependencies from existing lockfile (`npm.cmd ci`, exit 0).
+- Frontend source unit tests (`frontend/src/**/*.test.js`): **133 passed, 0 failed, 0 skipped** (`3595.872 ms`), including auth, emergency, appointments, clinical chat, and `QA-BATCH-03A` tests.
+- Response-loss tooling tests (`frontend/test_tools/*.test.js`): **28 passed, 0 failed, 0 skipped** (`1647.1761 ms`).
+- Targeted ESLint across all 17 `QA-BATCH-03A` frontend files: **0 errors, 0 warnings** (exit 0).
+- Production build (`npm.cmd --prefix frontend run build`): **3,158 modules transformed in 6.06s** (exit 0).
+- Diff & security guards: `git diff --check` exit 0; `backend/scripts/check_tracked_uploads.py` exit 0 (`Upload tracking check passed: no runtime upload files tracked.`). Live API/DB/OCR/PDF integration remains `NOT_VERIFIED`.
+
 ## GIT-SYNC-001 — 2026-12-09
 
 - Read-only `git ls-remote --heads origin` twice: only `main` at `7f6eca7fa3c9a2fbe33143b0f66181dfb188edbe`. Codespaces `main` at `bb51bbde91911a3a83cf6fce513d052bfe2dcffb`, 31 commits ahead. Four SEC-001 upload paths are in the remote ancestor; outgoing objects contain no `backend/uploads/` paths. Windows Git history and worktree were not inspected.
