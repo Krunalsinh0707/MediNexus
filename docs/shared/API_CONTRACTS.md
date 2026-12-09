@@ -1,5 +1,14 @@
 # API contracts and route inventory
 
+## QA-BATCH-03A medical report, OCR, and PDF contract reconciliation (2026-12-09)
+
+- **Existing verified source contracts (inspected on `development/codespaces-baseline`):**
+  - `POST /medical-reports/upload`: `.pdf`, `.png`, `.jpg`, `.jpeg`, matching MIME, magic bytes, non-empty, `<= 10 MB`, `10/60s`. Runs `extract_parameters_from_pdf` on `.pdf` only; non-PDF images store `extracted_parameters = {}` (`status: "UPLOADED"`). Upload ambiguity (500/503/network/post-transfer cancel) must direct the user to check `GET /medical-reports/my` rather than blindly retrying.
+  - `GET /medical-reports/my`, `GET /medical-reports/doctor/queue`, `GET /medical-reports/patient/{patient_id}`: existing field differences (`extracted_json` in `/doctor/queue` vs `extracted_parameters` in `/my` and `/patient/{id}`).
+  - `POST /medical-reports/{report_id}/review`, `GET /medical-reports/{report_id}/review/revisions`, `POST /medical-reports/{report_id}/review/revisions`, `POST /medical-reports/{report_id}/request-review`.
+  - `GET /reports/pdf/{report_type}/{report_id}`: legacy screening types (`diabetes`, `heart`, `hypertension`, `cbc`) for owning `current_user.user_id` only.
+- **Proposed endpoints for Codex (not yet enabled in frontend):** `GET /medical-reports/{report_id}/file` (authorized original-document retrieval), `GET /medical-reports/{report_id}/pdf` (`MedicalReport` PDF export), image OCR activation, structured measurement/confidence projection, and `DoctorReviewCreate.corrected_parameters` persistence. See [BACKEND_HANDOFF](BACKEND_HANDOFF.md).
+
 ## QA-BATCH-02 emergency and appointment contract (2026-12-09)
 
 - `POST /emergency/request`: patient/user role only; explicit patient-reported `severity` (`LOW|MEDIUM|HIGH|CRITICAL`) and nonblank `symptoms` required. Returns `emergency_id`, `status: REQUESTED` and a submission-for-review message. It does not claim clinical triage or guaranteed notification. `GET /emergency/my` is patient/user only and owner scoped.

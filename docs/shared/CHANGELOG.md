@@ -1,5 +1,7 @@
 # Coordinated development changelog
 
+2026-12-09 - QA-BATCH-03A (GIT-SYNC-003A): Reconciled and integrated frontend medical report, OCR provenance, review amendment, legacy PDF export, ambiguous upload/cancel safety, and research-only Heart/Diabetes ML disclaimer improvements onto `feature/frontend-report-workflow` from `development/codespaces-baseline` (`2c70825`) in `D:\PROJECTS\MediNexus-Development`, preserving all Codespaces auth/proxy/emergency/appointment/encounter/transaction updates and documenting pending backend contracts for Codex.
+
 GIT-SYNC-001 (2026-12-09): Captured protected external recovery checkpoint; inspected local/remote history and SEC-001 upload ancestry; reviewed sensitive paths and source-only inventory. Added ML artifact ignore patterns and shared branch workflow. Prepared an isolated development-branch commit candidate; original index, remote and push protection remain unchanged. Historical public upload exposure and administrator credential rotation remain open.
 
 QA-BATCH-02 (2026-12-09): Split emergency patient and staff routes; added scoped queue, clinician assignment lookup, guarded status transitions, audit/rollback and honest submission copy. Connected doctor check-in/encounter links and blocked direct appointment completion. Added focused frontend/backend and synthetic persisted regressions; scoped cleanup and independent zero-row verification passed. Browser smoke pending.
