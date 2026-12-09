@@ -3,7 +3,7 @@ import { NavLink, Link } from 'react-router-dom';
 import {
   LayoutDashboard, Activity, Heart, FileText, Clock, User, X, LogOut,
   ShieldCheck, Database, UserCheck, Calendar, Settings, Package,
-  Building, Zap, Droplets, MessageSquare, Pill, BedDouble
+  Building, Zap, Droplets, MessageSquare, Pill, BedDouble, FlaskConical
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -60,6 +60,12 @@ const Sidebar = ({ onClose }) => {
           { path: '/inpatient', name: 'Inpatient Care', icon: <BedDouble size={18} /> },
           { path: '/emergency/queue', name: 'Emergency Queue', icon: <Activity size={18} /> },
           { path: '/departments', name: 'Hospital Departments', icon: <Building size={18} /> },
+        ]
+      },
+      {
+        title: 'RESEARCH PROTOTYPES',
+        items: [
+          { path: '/doctor/research-ml', name: 'Research ML (Prototype)', icon: <FlaskConical size={18} /> },
         ]
       },
       {

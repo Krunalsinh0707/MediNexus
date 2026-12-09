@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState, useMemo } from "react";
-import { Routes, Route, NavLink, Navigate, useNavigate, useLocation } from "react-router-dom";
+import { Routes, Route, NavLink, Navigate, Link, useNavigate, useLocation } from "react-router-dom";
 import {
   Activity, Users, AlertTriangle, Settings, RefreshCw, Search,
   ChevronRight, X, FileText, CheckCircle, Clock, ShieldCheck,
   Database, Layout, Bell, LogOut, Terminal, Cpu, Download,
-  Filter, MoreVertical, Shield, BellRing, Calendar
+  Filter, MoreVertical, Shield, BellRing, Calendar, FlaskConical
 } from "lucide-react";
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer
@@ -15,6 +15,7 @@ import { useNotification } from "../context/NotificationContext";
 import PatientRegistry from "./PatientRegistry";
 import EncounterQueue from "./admin/EncounterQueue";
 import EncounterDetail from "./admin/EncounterDetail";
+import ResearchMlWorkspace from "./research/ResearchMlWorkspace";
 import {
   deriveAdminAlerts,
   deriveAdminSummaryCounts,
@@ -154,6 +155,7 @@ const AdminSidebar = ({ alertCount = null }) => {
       label: "AI System",
       items: [
         { name: "Model Monitoring", icon: <Cpu size={18} />, path: "/admin/models" },
+        { name: "Research ML", icon: <FlaskConical size={18} />, path: "/admin/research-ml" },
         {
           name: "Risk Alerts",
           icon: <BellRing size={18} />,
@@ -600,11 +602,19 @@ const ModelMonitoring = () => {
               <div className="flex justify-between items-start mb-6">
                 <div>
                   <h3 className="text-lg font-black text-slate-800">{model.name}</h3>
+                  {model.validation_status && (
+                    <span className="inline-block mt-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                      {model.validation_status === "internal_holdout_only_not_clinically_validated"
+                        ? "Research-Only • Internal Holdout • Not Clinically Validated"
+                        : model.validation_status}
+                    </span>
+                  )}
                   <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">
                     Algorithm: {model.algorithm || "Unspecified"}
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
                     Last trained: {model.lastTrained || "Unavailable"}
+                    {typeof model.test_sample_count === "number" ? ` • Holdout n=${model.test_sample_count}` : ""}
                   </p>
                 </div>
                 <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${model.status === "Active" ? "bg-emerald-50 text-emerald-600 border border-emerald-100" : "bg-slate-50 text-slate-400 border border-slate-100"}`}>
@@ -651,17 +661,51 @@ const ModelMonitoring = () => {
                     </span>
                   </div>
                 </div>
+
+                {(typeof model.f1_score === "number" || typeof model.brier_score === "number") && (
+                  <div className="grid grid-cols-2 gap-3 text-center">
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">F1 Score</span>
+                      <span className="text-xs font-bold text-slate-700">
+                        {typeof model.f1_score === "number" ? `${model.f1_score}%` : "—"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">Brier Score</span>
+                      <span className="text-xs font-bold text-slate-700">
+                        {typeof model.brier_score === "number" ? model.brier_score : "—"}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {Array.isArray(model.limitations) && model.limitations.length > 0 && (
+                  <ul className="text-[11px] text-slate-600 space-y-1 bg-amber-50/50 border border-amber-200/70 rounded-xl p-3">
+                    {model.limitations.map((lim) => (
+                      <li key={lim}>• {lim}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
           ))}
         </div>
       )}
 
-      <div className="admin-card bg-slate-50/70">
-        <h3 className="text-base font-black text-slate-800 mb-1">Real-Time Inference Latency Telemetry</h3>
-        <p className="text-xs text-slate-600">
-          Model evaluation metrics, training dates, availability and live inference telemetry have not been verified. No clinical model capability is implied by these cards.
-        </p>
+      <div className="admin-card bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-base font-black text-slate-800 mb-1">Real-Time Inference Latency Telemetry</h3>
+          <p className="text-xs text-slate-600">
+            Model evaluation metrics, training dates, availability and live inference telemetry have not been verified. No clinical model capability is implied by these cards. Inspect verified research model artifacts and schema forms in the Research ML Workspace.
+          </p>
+        </div>
+        <Link
+          to="/admin/research-ml"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-bold shrink-0 self-start sm:self-center"
+        >
+          <FlaskConical size={15} />
+          <span>Open Research ML Workspace</span>
+        </Link>
       </div>
     </div>
   );
@@ -996,6 +1040,7 @@ const AdminPage = () => {
     if (path.includes("encounters")) return "Encounter Queue";
     if (path.includes("patients")) return "Patient Intelligence Directory";
     if (path.includes("models")) return "AI Model Monitoring";
+    if (path.includes("research-ml")) return "Research ML Workspace";
     if (path.includes("alerts")) return "Risk Alerts Center";
     if (path.includes("pipeline")) return "Data Pipeline Architecture";
     if (path.includes("logs")) return "System Audit Logs";
@@ -1048,6 +1093,7 @@ const AdminPage = () => {
             <Route path="/encounters" element={canManagePatients ? <EncounterQueue /> : <Navigate to="/admin" replace />} />
             <Route path="/encounters/:encounterId" element={canManagePatients ? <EncounterDetail /> : <Navigate to="/admin" replace />} />
             <Route path="/models" element={<ModelMonitoring />} />
+            <Route path="/research-ml" element={<ResearchMlWorkspace />} />
             <Route
               path="/alerts"
               element={

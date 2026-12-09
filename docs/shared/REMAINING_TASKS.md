@@ -1,5 +1,7 @@
 # Remaining tasks
 
+FE-ML-001 (2026-12-09): Frontend Research ML Workspace (`UNIT_VERIFIED` offline on `feature/frontend-research-ml`). Remaining: Codex backend implementation of `GET /ml/research/status`, `POST /ml/research/heart`, `POST /ml/research/diabetes`, SHA-256 + `scikit-learn==1.6.1` fail-closed loader, and verified `/admin/models` metadata reporting; then browser E2E verification once backend endpoints are active.
+
 GIT-SYNC-001 (2026-12-09): Source-only Codespaces development-branch candidate prepared in a protected external copy; owner approval of exact commit, branch and SEC-001 findings required before a normal push. Windows QA-BATCH-03A worktree/history must be inspected and protected before it consumes the baseline. Historical SEC-001 public uploads, provenance/redistribution review and administrator credential rotation remain open.
 
 QA-BATCH-02 (2026-12-09): Source and scoped persisted workflow verification complete. Next: live browser smoke with synthetic accounts for patient submission, authorized queue/assignment/status, appointment confirm/reject, check-in, linked encounter and encounter-driven completion; check direct route rejection. BE-008 durable direct appointment idempotency, SEC-001 and administrator rotation remain separate open tasks.

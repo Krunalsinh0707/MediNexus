@@ -1,5 +1,14 @@
 # Test and verification register
 
+## FE-ML-001 — 2026-12-09 (feature/frontend-research-ml)
+
+- Verified `D:\PROJECTS\MediNexus-ML\medinexus_ml_integration_package.zip` SHA-256 (`898C70AFED1D9FB62A274ADC6730A780E47040E413A51E68EBF8117AB5C33F3F`) and branched `feature/frontend-research-ml` directly from `2c708255acbce08d0f4f9ab1b427532ee8fe4f00` without touching `feature/frontend-report-workflow` (`7435247f9814cda7386a37104144ee2bc42a11d8`).
+- `npm.cmd run test:research-ml` (`node --test src/researchMl/researchMl.test.js`): **9 passed, 0 failed, 0 skipped**.
+- Full frontend source test run (`node --test --experimental-test-isolation=none` across all `frontend/src/**/*.test.js`): **133 passed, 0 failed, 0 skipped**.
+- Targeted ESLint (`npx.cmd eslint` across all 11 new/modified JS/JSX files excluding `App.jsx`): **0 errors, 0 warnings**; `App.jsx` reports only the pre-existing `App.jsx:60` `react-refresh/only-export-components` error on `useLayout`.
+- Vite production build (`npm.cmd run build`): **3,164 modules transformed, built in 8.63s, exit 0** (existing `>500 kB` chunk advisory only).
+- `git diff --check`: **exit 0**. Live backend inference, database, and browser runtime remain `NOT_VERIFIED` pending Codex backend implementation.
+
 ## GIT-SYNC-001 — 2026-12-09
 
 - Read-only `git ls-remote --heads origin` twice: only `main` at `7f6eca7fa3c9a2fbe33143b0f66181dfb188edbe`. Codespaces `main` at `bb51bbde91911a3a83cf6fce513d052bfe2dcffb`, 31 commits ahead. Four SEC-001 upload paths are in the remote ancestor; outgoing objects contain no `backend/uploads/` paths. Windows Git history and worktree were not inspected.

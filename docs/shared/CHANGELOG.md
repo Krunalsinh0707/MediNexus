@@ -1,5 +1,7 @@
 # Coordinated development changelog
 
+FE-ML-001 (2026-12-09): Added dedicated Research Machine Learning Workspace (`ResearchMlWorkspace.jsx`, `ResearchModelForm.jsx`, `ResearchPredictionPanel.jsx`, `ResearchEvaluationPanel.jsx`), verified schema/evaluation/view-model modules (`frontend/src/researchMl/`), and fail-closed `researchMlService.js` adapter on `feature/frontend-research-ml` (branched from `2c708255acbce08d0f4f9ab1b427532ee8fe4f00`). Wired staff-only routes in `App.jsx`, `Sidebar.jsx`, and `AdminPage.jsx`, added focused unit tests, and documented the proposed backend API contract and remaining backend requirements.
+
 GIT-SYNC-001 (2026-12-09): Captured protected external recovery checkpoint; inspected local/remote history and SEC-001 upload ancestry; reviewed sensitive paths and source-only inventory. Added ML artifact ignore patterns and shared branch workflow. Prepared an isolated development-branch commit candidate; original index, remote and push protection remain unchanged. Historical public upload exposure and administrator credential rotation remain open.
 
 QA-BATCH-02 (2026-12-09): Split emergency patient and staff routes; added scoped queue, clinician assignment lookup, guarded status transitions, audit/rollback and honest submission copy. Connected doctor check-in/encounter links and blocked direct appointment completion. Added focused frontend/backend and synthetic persisted regressions; scoped cleanup and independent zero-row verification passed. Browser smoke pending.

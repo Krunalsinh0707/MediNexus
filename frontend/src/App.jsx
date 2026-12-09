@@ -54,6 +54,7 @@ const BillingWorkspace = lazy(() => import('./pages/BillingWorkspace'));
 const InsuranceWorkspace = lazy(() => import('./pages/InsuranceWorkspace'));
 const InventoryWorkspace = lazy(() => import('./pages/InventoryWorkspace'));
 const WorkforceWorkspace = lazy(() => import('./pages/WorkforceWorkspace'));
+const ResearchMlWorkspace = lazy(() => import('./pages/research/ResearchMlWorkspace'));
 
 const LayoutContext = createContext();
 export const useLayout = () => useContext(LayoutContext);
@@ -164,6 +165,20 @@ const EmergencyStaffProtectedRoute = ({ children }) => {
   return children;
 };
 
+const ResearchWorkspaceRedirectRoute = () => {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/doctor/login" replace />;
+  const role = (user.role || '').toLowerCase();
+  if (role === 'admin' || role === 'hospital_admin' || role === 'department_admin') {
+    return <Navigate to="/admin/research-ml" replace />;
+  }
+  if (role === 'doctor' || role === 'emergency_doctor') {
+    return <Navigate to="/doctor/research-ml" replace />;
+  }
+  return <Navigate to="/dashboard" replace />;
+};
+
 const DashboardLayout = ({ children }) => {
   const { user } = useAuth();
   const location = useLocation();
@@ -261,6 +276,8 @@ function App() {
               <Route path="/doctor/patients/:patientId" element={<DoctorProtectedRoute><DashboardLayout><DoctorPatientView /></DashboardLayout></DoctorProtectedRoute>} />
               <Route path="/doctor/reports" element={<DoctorProtectedRoute><DashboardLayout><DoctorReports /></DashboardLayout></DoctorProtectedRoute>} />
               <Route path="/doctor/clinical-chat" element={<DoctorProtectedRoute><DashboardLayout><ClinicalChatConsole /></DashboardLayout></DoctorProtectedRoute>} />
+              <Route path="/doctor/research-ml" element={<DoctorProtectedRoute><DashboardLayout><ResearchMlWorkspace /></DashboardLayout></DoctorProtectedRoute>} />
+              <Route path="/research-ml" element={<ResearchWorkspaceRedirectRoute />} />
 
               {/* Department-scoped pharmacy operations */}
               <Route path="/pharmacy" element={<DepartmentOperationsProtectedRoute><DashboardLayout><PharmacyWorkspace /></DashboardLayout></DepartmentOperationsProtectedRoute>} />
