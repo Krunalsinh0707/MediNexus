@@ -1,5 +1,8 @@
 # Project status dashboard
 
+INT-REPORT-001 (2026-12-09): Approved backend/frontend report branches merged locally; frontend document/PDF controls aligned to authenticated backend. Focused 81 backend and 132 frontend tests, build and lint passed. Guarded committed synthetic upload/uncorrected review API/DB lifecycle passed and scoped cleanup restored 104-table/1,081-column zero-row disposable baseline. Committed corrected amendments and browser workflows remain NOT_VERIFIED; immutable revision guards prohibit the required cleanup of such a committed fixture. No application database/service changes, push or ML activation.
+
+
 QA-BATCH-03B (2026-12-09): Backend medical report OCR/download/PDF/review corrections and CBC temporary cleanup implemented on `feature/backend-report-workflow`. Synthetic OCR and source regressions plus one rollback-only native PostgreSQL case passed; independent approved disposable target returned zero rows. Frontend QA-BATCH-03A contract alignment and live browser/API checks remain pending. No application service or database change, schema migration, ML activation or RAG indexing.
 
 GIT-SYNC-001 (2026-12-09): A protected source-only development-branch candidate is prepared locally for owner review; no push has occurred. Codespaces is 31 commits ahead of remote main. SEC-001 uploads are present in the remote ancestor and absent from outgoing blobs/current tree; historical exposure remains unresolved. Windows QA-BATCH-03A work is not inspected and must be protected before merging the shared baseline.

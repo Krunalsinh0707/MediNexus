@@ -1,5 +1,8 @@
 # Coordinated development changelog
 
+INT-REPORT-001 (2026-12-09): Locally merged published backend and frontend medical report branches, reconciled six shared-document conflicts, enabled authenticated original/PDF controls with safe blob handling and focused tests, and added guarded committed synthetic report API/database lifecycle verification with scoped cleanup. Browser and committed corrected-amendment lifecycle remain open; no push or application database change.
+
+
 QA-BATCH-03B (2026-12-09): Added isolated bounded OCR for images/text and scanned PDFs; replaced fabricated confidence with nullable unknown, exposed consistent extraction/review fields, added private authorized original/PDF downloads, persisted initial clinician corrections as append-only signed revision 2, and cleaned CBC temporary uploads on all exit paths while disabling unreviewed upload scoring/RAG indexing. Added synthetic source and guarded native PostgreSQL regressions; no schema migration or frontend implementation change.
 
 2026-12-09 - QA-BATCH-03A (GIT-SYNC-003A): Reconciled and integrated frontend medical report, OCR provenance, review amendment, legacy PDF export, ambiguous upload/cancel safety, and research-only Heart/Diabetes ML disclaimer improvements onto `feature/frontend-report-workflow` from `development/codespaces-baseline` (`2c70825`) in `D:\PROJECTS\MediNexus-Development`, preserving all Codespaces auth/proxy/emergency/appointment/encounter/transaction updates and documenting pending backend contracts for Codex.

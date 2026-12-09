@@ -1,5 +1,10 @@
 # Remaining tasks
 
+## INT-REPORT-001 — Combined medical report integration (2026-12-09)
+
+Status: PARTIALLY_VERIFIED on local `integration/report-workflow`. Contracts, frontend retrieval controls, source tests, guarded committed upload/uncorrected review, API checks and zero-row cleanup passed. Remaining: design an approved disposable-only way to verify committed corrected revisions and amendments while preserving immutable guards and zero-row baseline; obtain browser tooling for patient/doctor UI and response-loss verification; review the final local integration commit before approving any push. Do not weaken amendment immutability or operate on the application database. SEC-001 historical cleanup and administrator credential rotation remain open.
+
+
 QA-BATCH-03B (2026-12-09): Backend OCR, report response alignment, private original/PDF downloads, signed initial corrections and CBC temporary cleanup are implemented and source/native rollback-scope verified. Antigravity QA-BATCH-03A must align with the documented extraction/validation states, null CBC interpretation and new retrieval routes. Live browser/service behavior, OCR quality across diverse real-world scans, and a durable committed report fixture lifecycle remain unverified. SEC-001 historical upload cleanup and administrator credential rotation remain open; no ML inference or RAG activation is authorized.
 
 ## QA-BATCH-03A — Medical report, OCR, and PDF frontend integration (`feature/frontend-report-workflow`)

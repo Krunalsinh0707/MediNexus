@@ -17,6 +17,7 @@ import {
   getProvenanceBadgeMeta
 } from '../reports/medicalReportWorkflow';
 import {
+  downloadMedicalReportDocument,
   exportLegacyReportPdf,
   getReportReviewRevisions
 } from '../services/medicalReportsService';
@@ -30,7 +31,7 @@ const triggerBlobDownload = (blob, filename) => {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 };
 
 const ReportDetailModal = ({
@@ -48,6 +49,8 @@ const ReportDetailModal = ({
 
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState('');
+  const [documentBusy, setDocumentBusy] = useState(false);
+  const [documentError, setDocumentError] = useState('');
 
   useEffect(() => {
     setRevisions([]);
@@ -55,6 +58,7 @@ const ReportDetailModal = ({
     setShowRevisions(false);
     setPdfError('');
     setDownloadingPdf(false);
+    setDocumentError('');
   }, [report?.id, isOpen]);
 
   useEffect(() => {
@@ -142,15 +146,43 @@ const ReportDetailModal = ({
     setDownloadingPdf(true);
     setPdfError('');
     try {
-      const { blob, filename } = await exportLegacyReportPdf(
-        pdfEligibility.reportType,
-        pdfEligibility.reportId
-      );
+      const { blob, filename } = isLegacyScreening
+        ? await exportLegacyReportPdf(pdfEligibility.reportType, pdfEligibility.reportId)
+        : await downloadMedicalReportDocument(pdfEligibility.reportId, 'pdf');
       triggerBlobDownload(blob, filename);
     } catch (err) {
       setPdfError(await classifyPdfDownloadError(err));
     } finally {
       setDownloadingPdf(false);
+    }
+  };
+
+  const handleOriginalDocument = async (preview = false) => {
+    if (!originalDoc.canDownload || documentBusy) return;
+    const tab = preview ? window.open('', '_blank') : null;
+    if (preview && !tab) {
+      setDocumentError('Preview was blocked by the browser. Download the original instead.');
+      return;
+    }
+    if (tab) tab.opener = null;
+    setDocumentBusy(true);
+    setDocumentError('');
+    try {
+      const { blob, filename } = await downloadMedicalReportDocument(report.report_id ?? report.id);
+      if (preview) {
+        const url = URL.createObjectURL(blob);
+        tab.location.replace(url);
+        setTimeout(() => URL.revokeObjectURL(url), 300000);
+      } else {
+        triggerBlobDownload(blob, filename);
+      }
+    } catch (err) {
+      if (tab) tab.close();
+      setDocumentError(err?.response
+        ? await classifyPdfDownloadError(err)
+        : err?.message || 'Unable to open the original document.');
+    } finally {
+      setDocumentBusy(false);
     }
   };
 
@@ -242,6 +274,7 @@ const ReportDetailModal = ({
                 <button
                   type="button"
                   disabled={!originalDoc.canPreview}
+                  onClick={() => handleOriginalDocument(true)}
                   title={originalDoc.statusMessage}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -251,6 +284,7 @@ const ReportDetailModal = ({
                 <button
                   type="button"
                   disabled={!originalDoc.canDownload}
+                  onClick={() => handleOriginalDocument(false)}
                   title={originalDoc.statusMessage}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 bg-white text-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -260,6 +294,8 @@ const ReportDetailModal = ({
               </div>
             </div>
           )}
+
+          {documentError && <p role="alert" className="text-xs text-rose-700">{documentError}</p>}
 
           {/* Extracted / Recorded Parameters Section */}
           <div className="space-y-3">

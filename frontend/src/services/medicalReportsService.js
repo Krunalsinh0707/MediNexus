@@ -2,6 +2,27 @@ import api from './api.js';
 import { LEGACY_PDF_REPORT_TYPES } from '../reports/medicalReportWorkflow.js';
 
 export const createMedicalReportsService = (httpClient = api) => ({
+  async downloadMedicalReportDocument(reportId, format = 'file') {
+    const id = Number(reportId);
+    if (!Number.isSafeInteger(id) || id <= 0 || !['file', 'pdf'].includes(format)) {
+      const error = new Error('A valid report and document format are required.');
+      error.code = 'INVALID_DOCUMENT_REQUEST';
+      throw error;
+    }
+    const response = await httpClient.get(`/medical-reports/${id}/${format}`, { responseType: 'blob' });
+    const blob = response?.data;
+    const type = String(blob?.type || response?.headers?.['content-type'] || '').toLowerCase();
+    const allowed = format === 'pdf'
+      ? ['application/pdf']
+      : ['application/pdf', 'image/png', 'image/jpeg'];
+    if (!(blob instanceof Blob) || blob.size === 0 || !allowed.some((item) => type.startsWith(item))) {
+      const error = new Error('The server returned an invalid report document.');
+      error.code = 'INVALID_DOCUMENT_RESPONSE';
+      throw error;
+    }
+    return { blob, filename: `medical-report-${id}.${format === 'pdf' ? 'pdf' :
+      type.startsWith('application/pdf') ? 'pdf' : type.startsWith('image/png') ? 'png' : 'jpg'}` };
+  },
   async getMyReports() {
     const response = await httpClient.get('/medical-reports/my');
     return response.data;
@@ -123,3 +144,4 @@ export const amendReportReview = (...args) => defaultService.amendReportReview(.
 export const getPatientReports = (...args) => defaultService.getPatientReports(...args);
 export const submitReportForReview = (...args) => defaultService.submitReportForReview(...args);
 export const exportLegacyReportPdf = (...args) => defaultService.exportLegacyReportPdf(...args);
+export const downloadMedicalReportDocument = (...args) => defaultService.downloadMedicalReportDocument(...args);

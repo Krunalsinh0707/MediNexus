@@ -1,5 +1,10 @@
 # Frontend handoff
 
+## INT-REPORT-001 frontend integration handoff (2026-12-09)
+
+Codex reconciled QA-BATCH-03A with the approved QA-BATCH-03B backend on local `integration/report-workflow`. Medical report original and PDF controls now call authenticated blob endpoints by numeric report ID, check PDF/image response media type, generate safe filenames, revoke object URLs, and show errors; the doctor queue also exposes both downloads. Legacy screening PDF controls remain on their separate patient-only route. Capability flags now reflect active backend image OCR and retrieval. Ambiguous upload response protection remains unchanged. Frontend source and response-loss tests passed 132/132, targeted ESLint passed, and Vite build passed. Browser interaction is NOT_VERIFIED because no browser binary/tooling is installed here.
+
+
 ## QA-BATCH-03A — Medical report, OCR, and PDF frontend workflow (2026-12-09, integrated onto `development/codespaces-baseline`)
 
 - **Date / task / from / to / status:** 2026-12-09 / QA-BATCH-03A / Antigravity / Codex & Coordinator / UNIT_VERIFIED offline on `feature/frontend-report-workflow` (`development/codespaces-baseline` `2c70825`; live integration `NOT_VERIFIED`).

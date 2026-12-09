@@ -9,7 +9,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { getReportsPendingReview, submitDoctorReview } from '../../services/medicalReportsService';
+import { downloadMedicalReportDocument, getReportsPendingReview, submitDoctorReview } from '../../services/medicalReportsService';
 import AIAnalysisCard from '../../components/AIAnalysisCard';
 import { clinicalWriteError } from '../clinicalWriteErrors';
 import { parseExtractionConfidence } from '../../components/clinicalDisplayHelpers';
@@ -33,6 +33,7 @@ const DoctorReports = () => {
   const [correctionRows, setCorrectionRows] = useState([]);
   const [enableCorrections, setEnableCorrections] = useState(false);
   const [banner, setBanner] = useState(null);
+  const [documentBusy, setDocumentBusy] = useState(false);
   const submitInFlightRef = useRef(false);
 
   useEffect(() => {
@@ -137,6 +138,28 @@ const DoctorReports = () => {
   const selectedOriginalDoc = selectedReport
     ? deriveOriginalDocumentState(selectedReport)
     : null;
+
+  const downloadDocument = async (format) => {
+    if (!selectedReport || documentBusy) return;
+    setDocumentBusy(true);
+    try {
+      const { blob, filename } = await downloadMedicalReportDocument(
+        selectedReport.report_id ?? selectedReport.id, format
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      setBanner({ type: 'error', text: clinicalWriteError(err, 'review') });
+    } finally {
+      setDocumentBusy(false);
+    }
+  };
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-8">
@@ -254,6 +277,12 @@ const DoctorReports = () => {
                       Original Document: {selectedOriginalDoc.displayFilename || 'Filename not exposed in queue'}
                     </span>
                     <span className="text-[11px] text-slate-500">{selectedOriginalDoc.statusMessage}</span>
+                    {selectedOriginalDoc.canDownload && (
+                      <button type="button" disabled={documentBusy} onClick={() => downloadDocument('file')}
+                        className="mt-2 text-teal-700 font-semibold disabled:opacity-50">Download original</button>
+                    )}
+                    <button type="button" disabled={documentBusy} onClick={() => downloadDocument('pdf')}
+                      className="mt-2 ml-3 text-teal-700 font-semibold disabled:opacity-50">Download PDF</button>
                   </div>
                   <span className="text-[11px] font-semibold text-slate-500">
                     OCR Extraction Confidence:{' '}

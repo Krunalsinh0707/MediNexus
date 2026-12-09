@@ -158,7 +158,7 @@ test('missing measurement values: distinguishes extracted, missing, manual, and 
   assert.doesNotMatch(modalSrc, /REFERENCE_RANGES/);
 });
 
-test('unauthorized downloads and raw path protection: blocks unverified endpoints and exposes no filesystem paths', () => {
+test('authorized medical downloads use report IDs and never expose storage paths', () => {
   const docState = deriveOriginalDocumentState({
     report_source: 'existing_upload',
     original_filename: 'C:\\secret\\uploads\\reports\\patient_panel.pdf',
@@ -166,18 +166,19 @@ test('unauthorized downloads and raw path protection: blocks unverified endpoint
   });
   assert.equal(docState.hasOriginalFile, true);
   assert.equal(docState.displayFilename, 'patient_panel.pdf');
-  assert.equal(docState.canPreview, false);
-  assert.equal(docState.canDownload, false);
+  assert.equal(docState.canPreview, true);
+  assert.equal(docState.canDownload, true);
   assert.doesNotMatch(docState.displayFilename, /reports\/|C:\\/);
 
-  // MedicalReport PDF export is not supported by backend
+  // The installed backend authorizes report PDF retrieval per request.
   const medicalPdf = derivePdfExportEligibility({
     report: { id: 10 },
     reportCategory: 'medical_report',
     actorRole: 'patient',
     currentUserId: 1,
   });
-  assert.equal(medicalPdf.allowed, false);
+  assert.equal(medicalPdf.allowed, true);
+  assert.equal(medicalPdf.filename, 'medical-report-10.pdf');
 
   // Doctor viewing patient's legacy report cannot use patient-scoped /reports/pdf/{type}/{id}
   const doctorPdf = derivePdfExportEligibility({
@@ -235,6 +236,26 @@ test('PDF download failures: rejects invalid inputs, non-PDF/empty blobs, and cl
   assert.match(await classifyPdfDownloadError({ response: { status: 401 } }), /session has expired/i);
   assert.match(await classifyPdfDownloadError({ response: { status: 404 } }), /unavailable or not authorized/i);
   assert.match(await classifyPdfDownloadError({ response: { status: 500 } }), /failed to generate/i);
+});
+
+test('medical document retrieval requires a safe ID and verified blob media type', async () => {
+  const requests = [];
+  const service = createMedicalReportsService({
+    get: async (path, config) => {
+      requests.push([path, config]);
+      return { data: new Blob(['%PDF-test'], { type: 'application/pdf' }) };
+    },
+  });
+  await assert.rejects(() => service.downloadMedicalReportDocument('../1'), { code: 'INVALID_DOCUMENT_REQUEST' });
+  assert.equal(requests.length, 0);
+  const document = await service.downloadMedicalReportDocument(7, 'file');
+  assert.equal(document.filename, 'medical-report-7.pdf');
+  assert.deepEqual(requests[0], ['/medical-reports/7/file', { responseType: 'blob' }]);
+  const pdf = await service.downloadMedicalReportDocument(7, 'pdf');
+  assert.equal(pdf.filename, 'medical-report-7.pdf');
+  assert.deepEqual(requests[1], ['/medical-reports/7/pdf', { responseType: 'blob' }]);
+  const invalid = createMedicalReportsService({ get: async () => ({ data: new Blob(['<html>'], { type: 'text/html' }) }) });
+  await assert.rejects(() => invalid.downloadMedicalReportDocument(7), { code: 'INVALID_DOCUMENT_RESPONSE' });
 });
 
 test('signed records read-only & amendment validation + research-only ML restrictions', () => {

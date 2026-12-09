@@ -39,9 +39,9 @@ export const MEASUREMENT_PROVENANCE = Object.freeze({
 });
 
 export const BACKEND_REPORT_CAPABILITIES = Object.freeze({
-  originalDocumentEndpointAvailable: false,
-  medicalReportPdfEndpointAvailable: false,
-  imageOcrActiveInUploadRoute: false,
+  originalDocumentEndpointAvailable: true,
+  medicalReportPdfEndpointAvailable: true,
+  imageOcrActiveInUploadRoute: true,
 });
 
 const isFiniteNumber = (val) => {
@@ -502,10 +502,12 @@ export const derivePdfExportEligibility = ({
   }
 
   if (reportCategory !== 'legacy_screening') {
-    return {
-      allowed: false,
-      reason: 'PDF export is not yet supported by the backend for uploaded/hospital medical reports.',
-    };
+    const reportId = Number(report.report_id ?? report.id);
+    if (!Number.isSafeInteger(reportId) || reportId <= 0) {
+      return { allowed: false, reason: 'Valid medical report ID is required for PDF export.' };
+    }
+    return { allowed: true, reportId, reportType: 'medical_report',
+      filename: `medical-report-${reportId}.pdf`, reason: null };
   }
 
   const reportType = String(report.type || report.report_type || '').trim().toLowerCase();

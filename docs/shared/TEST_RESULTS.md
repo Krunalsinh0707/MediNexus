@@ -1,5 +1,14 @@
 # Test and verification register
 
+## INT-REPORT-001 — 2026-12-09
+
+- Git: created `integration/report-workflow` from `2c708255`; merged exact backend `1a27c406` (`93788de`) and frontend `7435247f` (`076533d`). Six shared-document conflicts were reconciled with both agents' entries retained.
+- Focused backend command: `timeout 90s env PYTHONPATH=backend SECRET_KEY=<synthetic-only> PYTHON_DOTENV_DISABLED=1 backend/.venv/bin/python -B -m pytest -q --tb=short --disable-warnings -p no:cacheprovider backend/tests/test_qa_batch_03b.py backend/tests/test_medical_report_upload_status.py backend/tests/test_file_upload_security.py backend/tests/test_medical_review_revisions_phase2d.py backend/tests/test_medical_review_migration_phase2d.py backend/tests/test_pdf_generator.py backend/tests/test_clinical_workflow_phase2d.py backend/tests/test_medical_history_phase2c.py` — 81 passed, 9 warnings, exit 0. An initial restricted-sandbox run stalled at the CBC threadpool case and timed out at 100s; the isolated test then passed in 0.91s with normal process permissions.
+- Frontend `node --test src/**/*.test.js test_tools/*.test.js` — 132 passed, exit 0 with normal child-process permission. The restricted-sandbox attempt failed only the CLI subprocess test (`spawnSync EPERM`). Targeted ESLint for five changed frontend files exit 0. `npm run build` exit 0, 3,158 modules; initial restricted-sandbox output-directory `EACCES/ENOENT` was resolved by running with workspace write permission.
+- Guarded committed test: `python /tmp/int_report_runner.py test` executing `backend/tests/test_int_report_001_persisted.py` — 1 passed. Approved profile SHA-256 `cc79bb770ebeb55831c0a9e51b2b92a49e3ed172340ac3a48c6f13e649d6e9a0`, system ID `7716479205329244196`, loopback port 25432. Independent connection confirmed committed upload/extraction/NULL confidence; minimal HTTP API checks confirmed `/my`, original/PDF bytes, private headers and cross-patient 404; independent connection confirmed committed uncorrected review and audit. Scoped cleanup removed only fixture rows/files. Admin and test-role installed verifiers passed after cleanup: revision `d3e4f5a6b7c8`, 104 tables, 1,081 columns, zero rows. No synthetic files remained.
+- Prior QA-BATCH-03B native rollback-only correction/revision/rollback proof and synthetic OCR cases remain applicable because backend code was unchanged. Committed correction/amendment lifecycle and browser UI remain NOT_VERIFIED. No browser binary or browser automation dependency was found; no isolated browser services started. No application database access occurred.
+
+
 ## QA-BATCH-03B — 2026-12-09
 
 - Dependencies: Tesseract 5.3.4 binary, pytesseract 0.3.13, Pillow 13.0.0, pdfplumber 0.11.11, pypdfium2 5.15.2 and ReportLab 5.1.3 available. Synthetic real-worker PNG, JPEG, text-PDF and scanned-PDF extraction passed; no real patient document was used.
