@@ -20,7 +20,9 @@ The repository is the durable project record. Conversations are temporary coordi
 | [SECURITY_AND_CLINICAL_SAFETY](SECURITY_AND_CLINICAL_SAFETY.md) | Privacy, patient safety, transactions, and risk register |
 | [ARCHITECTURE_DECISIONS](ARCHITECTURE_DECISIONS.md) | Proposed and accepted architecture decisions |
 | [KNOWN_ISSUES](KNOWN_ISSUES.md) | Confirmed defects and separate verification gaps |
-| [DEPLOYMENT_GUIDE](DEPLOYMENT_GUIDE.md) | Source-defined startup and unresolved operations |
+| [DEPLOYMENT_GUIDE](DEPLOYMENT_GUIDE.md) | Reconciled environment, Docker, startup & troubleshooting guide |
+| [DEMO_GUIDE](DEMO_GUIDE.md) | Guarded synthetic demo seed and academic walkthrough |
+| [BROWSER_SMOKE_TEST_PLAN](BROWSER_SMOKE_TEST_PLAN.md) | Codespaces browser smoke-test prerequisites and matrix |
 | [CHANGELOG](CHANGELOG.md) | Coordinated task changes, not fabricated history |
 | [SESSION_CONTEXT](SESSION_CONTEXT.md) | Short resume point for the next session |
 | [GIT_SYNC_WORKFLOW](GIT_SYNC_WORKFLOW.md) | Protected Git baseline, task branches, review and merge procedure |

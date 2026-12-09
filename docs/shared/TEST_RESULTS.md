@@ -1,5 +1,16 @@
 # Test and verification register
 
+## QA-BATCH-04A — 2026-12-10
+
+- **Branch / Baseline:** `feature/deployment-readiness` branched cleanly from `2c708255acbce08d0f4f9ab1b427532ee8fe4f00` (`D:\PROJECTS\MediNexus-Development`), preserving `feature/frontend-report-workflow`, `feature/frontend-research-ml`, and `feature/frontend-final-polish`.
+- **Docker Compose Static Validation:** `docker compose -f docker-compose.yml config -q` (with synthetic non-secret placeholder env vars) — **exit 0** (no container execution on Windows).
+- **Python Syntax Check:** `python -m py_compile backend/scripts/seed_synthetic_demo.py backend/tests/test_seed_synthetic_demo.py` — **exit 0**.
+- **Synthetic Demo Seed Unit Tests:** `PYTHONPATH=backend python -m pytest backend/tests/test_seed_synthetic_demo.py -v` — **13 passed, 0 failed, 0 skipped (0.74s), exit 0**. Covers fail-closed target/production/opt-in/timezone/insurance-key gates, outside-repo credentials path checks, `user_role_enum` & ORM model alignment, `@medinexus.example.invalid` synthetic emails, ephemeral non-reusable password generation, and weekend-skipping slot dates.
+- **Tracked Upload Guard:** `python backend/scripts/check_tracked_uploads.py` — **passed, exit 0** (`no runtime upload files tracked`).
+- **Configuration Consistency & Secret-Pattern Check:** Verified `.env.example`, `backend/.env.example`, `frontend/.env.example`, `docker-compose.yml`, `frontend/nginx.conf`, and `seed_synthetic_demo.py` contain zero real keys/passwords, zero `DEBUG=` phantom variables, no exposed `5432:5432` port mapping, `VITE_API_BASE_URL=/api`, and `client_max_body_size 11m;` — **PASSED**.
+- **Git Diff Hygiene:** `git diff --check` — **exit 0** (verified before commit).
+- **Unverified / Pending Runtime (Codespaces):** Live `docker compose build`/startup, live DB bootstrap + `seed_synthetic_demo.py` execution against PostgreSQL, live Nginx `/api/` upload/proxy test, and all live browser smoke tests (`SM-01`..`SM-13` in [BROWSER_SMOKE_TEST_PLAN](BROWSER_SMOKE_TEST_PLAN.md)) remain **`NOT_VERIFIED`**.
+
 ## GIT-SYNC-001 — 2026-12-09
 
 - Read-only `git ls-remote --heads origin` twice: only `main` at `7f6eca7fa3c9a2fbe33143b0f66181dfb188edbe`. Codespaces `main` at `bb51bbde91911a3a83cf6fce513d052bfe2dcffb`, 31 commits ahead. Four SEC-001 upload paths are in the remote ancestor; outgoing objects contain no `backend/uploads/` paths. Windows Git history and worktree were not inspected.
