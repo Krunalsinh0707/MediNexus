@@ -165,11 +165,14 @@ def test_public_doctor_directory_omits_private_fields(db):
     assert {"email", "mobile_no", "license_number", "user_id"}.isdisjoint(row)
 
 
-def test_admin_model_metrics_are_unavailable():
+def test_admin_model_metrics_are_unavailable(monkeypatch):
+    monkeypatch.delenv("HMS_RESEARCH_ML_ARTIFACT_ROOT", raising=False)
+    monkeypatch.delenv("HMS_ENABLE_RESEARCH_ML_INFERENCE", raising=False)
     cards = asyncio.run(admin_router.get_admin_models(db=None, current_user=None))["models"]
     assert len(cards) == 4
-    assert all(card["status"] == "Unavailable" and card["accuracy"] is None
-               and card["lastTrained"] is None for card in cards)
+    assert all(card["accuracy"] is None and card["lastTrained"] is None for card in cards)
+    assert all(card["status"] == "Research Inference Unavailable" for card in cards[:2])
+    assert all(card["status"] == "Deterministic Rules / Deferred" for card in cards[2:])
 
 
 def test_doctor_creation_rolls_back_user_when_profile_insert_fails(db, monkeypatch):

@@ -1,5 +1,60 @@
 # Test and verification register
 
+## BE-ML-001/002 — final research inference verification (2026-12-11)
+
+**Result: BE_ML_001_002_RESEARCH_INFERENCE_VERIFIED for local backend research scope.** Docker/browser/deployed state and clinical validation remain NOT_VERIFIED. No application lifespan/service/database startup, connection, mutation, migration, seed or real patient data was used. No existing backend dependency was downgraded or replaced. Normal authenticated production access still uses the existing current-user dependency; test HTTP authentication is explicitly overridden.
+
+Baseline: initial `git status --porcelain=v1` empty; HEAD `9b70d6328b440457fc334ef0ee7a6a510f6db995`. Created authorized `feature/backend-research-ml` from that exact commit. `git ls-remote --heads origin` verified baseline `2c708255acbce08d0f4f9ab1b427532ee8fe4f00`, report integration `9b70d6328b440457fc334ef0ee7a6a510f6db995`, research frontend `1968263241c7c9015f91cccb467446fd78fb55b1`, deployment readiness `bdb3a9b53146f9a419940fe17854187e68a12152`. Fetched frontend for read-only `git show` inspection of service/view-model/validation contracts; no merge. In-sandbox DNS failed, so remote reads used the approved network execution context.
+
+Package: `/home/codespace/medinexus-transfer/medinexus_ml_integration_package.zip`, exactly **24,698 bytes**, SHA-256 **898c70afed1d9fb62a274adc6730a780e47040e413a51e68ebf8117ab5c33f3f**. `zipfile.testzip()` returned None. Explicit 14-entry inventory, regular/nonexecutable file types, no duplicate/traversal/symlink paths, transfer manifest sizes/hashes, all 13 manifest file hashes and both model checksum lists passed. `extract_package` securely extracted into protected external `/home/codespace/medinexus-research-ml/artifacts` and verified metadata/schema/evaluations before any deserialization. Source pins every expected file hash. Heart pipeline SHA `04b37d4efc79c8c5a7727fbdb3f2b6e9e4af27642335271a35410d364982ac21`; diabetes pipeline SHA `bc9e1eb2d486d9033eff302b700f814f842798fc3e69efc022c30d6033b5ff4f`.
+
+Isolation setup: system `python3.12 -m venv` failed for missing ensurepip; uv created an initial 3.13.8 venv, but its dependency installation timed out. pip installed the exact authorized requirements successfully. Subsequent worker executable trust checks correctly rejected the group-writable shared Python runtime; copied only the available Python runtime/stdlib into protected storage and created `inference-env` from that private Python. Final command:
+
+```bash
+/opt/python/3.13.8/bin/python -m pip --python /home/codespace/medinexus-research-ml/inference-env/bin/python install -r backend/requirements-research-inference.txt
+```
+
+Exit 0. Actual worker Python **3.13.8**, training minor **3.13** (recorded training patch 3.13.18). Exact installed primary versions: numpy **2.1.3**, pandas **2.3.3**, scipy **1.16.3**, scikit-learn **1.6.1**, joblib **1.6.0**. Required transitive installs: cloudpickle 3.1.3, python-dateutil 4.0.0, pytz 2026.6, threadpoolctl 3.8.0, tzdata 2026.6. No unrelated packages were installed. All environments/artifacts/runtime copies are outside Git.
+
+**Final focused command:**
+
+```bash
+SECRET_KEY=synthetic-research-tests-only-not-a-deployment-key PYTHONPATH=backend HMS_TEST_TRUSTED_RESEARCH_ML=true HMS_TEST_ARTIFACT_ROOT=/home/codespace/medinexus-research-ml/artifacts HMS_RESEARCH_ML_ARTIFACT_ROOT=/home/codespace/medinexus-research-ml/artifacts HMS_RESEARCH_ML_PYTHON=/home/codespace/medinexus-research-ml/inference-env/bin/python /workspaces/MediNexus-latest/backend/.venv/bin/python -m pytest -q backend/tests/test_research_ml.py
+```
+
+**95 passed in 15.57s**, exit 0. Of these, 89 are offline API/schema/security/status tests, and six opt-in cases exercise actual trusted inference or the configured worker boundary: two model-specific deterministic inference/all-optional-imputation cases; ready/disabled/admin/actual HTTP inference; malformed/timeout/failure/busy protocol injection; isolated dependency/class-order guards; real timeout kill/reap/lock recovery. API-only tests use explicit synthetic authentication overrides; actual pipeline tests use the verified trained bytes and the separate exact-dependency interpreter. Database connection tripwires cover SQLAlchemy Engine.connect, psycopg.connect and sqlite3.connect for the entire research suite. Real worker reaping is asserted through captured Popen objects; the next prediction succeeds after timeout. Structural ZIP tests re-anchor only deliberately synthetic test ZIPs to reach traversal/symlink/duplicate/executable/extra-entry checks behind the outer checksum. No production trust anchors are modified.
+
+Coverage includes bad package/artifact hashes, missing metadata, invalid schema/order, untrusted paths, unknown models, unexpected class ordering, dependency mismatch, required/extra/type/range/category/finite checks, optional null/imputation rules, explicit diastolic mapping and systolic rejection, fixed response shape, probability bounds/thresholds/repeatability, status distinctions, absent/default-disabled inference, role restrictions and no fabricated failure predictions. Initial collection without the required synthetic SECRET_KEY failed; corrected only the test process environment. The initial stricter interpreter check produced four expected environment failures (90 passed); the private runtime correction resolved all four. A sandbox TestClient attempt hung and was interrupted; final HTTP/ownership tests ran in the approved host context without changing trust checks.
+
+**Actual synthetic results** (inputs and complete output contracts in [research handoff](../../backend/docs/research_ml.md)):
+
+| Model | Probability | Class | Threshold | Imputed optional names |
+|---|---:|---:|---:|---|
+| heart | 0.1746287558789704 | 0 | 0.5 | none |
+| diabetes | 0.6978439610151341 | 1 | 0.5 | insulin |
+
+Repeated predictions are identical. Both-all-optional-null scenarios also pass. No numeric package reference examples were available; these are newly observed regression baselines, not an independent reference comparison or reevaluation of training accuracy. Verified internal holdout metrics are read from pinned JSON; no retraining.
+
+**Targeted regression command:**
+
+```bash
+SECRET_KEY=synthetic-research-tests-only-not-a-deployment-key PYTHONPATH=backend /workspaces/MediNexus-latest/backend/.venv/bin/python -m pytest -q backend/tests/test_admin_reports_json.py backend/tests/test_medical_report_upload_status.py backend/tests/test_qa_batch_02.py backend/tests/test_qa_batch_01.py::test_admin_model_metrics_are_unavailable
+```
+
+**16 passed, six existing Pydantic deprecation warnings in 2.40s**, exit 0. Inspected selection uses mocked sessions/source checks only; no SQLite/PostgreSQL connection. Updated only the administrator model test's obsolete generic status expectation to the new honest research/deterministic labels, retaining null metric checks with artifact configuration explicitly absent.
+
+**Static/security commands:**
+
+```bash
+python -m compileall -q backend/src/research_ml backend/src/routers/research_ml_router.py backend/src/routers/admin_router.py backend/src/api.py backend/tests/test_research_ml.py backend/tests/test_qa_batch_01.py backend/scripts/provision_research_ml.py
+python backend/scripts/check_tracked_uploads.py
+git diff --check
+```
+
+All exit 0. Tracked-upload guard: no runtime upload files tracked. AST inspection confirms import and app.include_router registration of research_ml_router without importing/starting the full application. Final staged inventory also excludes archives/joblib/datasets/venvs/credentials/private env/logs/uploads/dumps/runtime files. Local implementation commit is authorized; no push is authorized before exact commit review.
+
+Frontend capability activation, narrowing its proposed roles, browser integration, private Python 3.13 worker integration into the existing Python 3.11 Docker image, nonroot mounts/flock/resource/timeout testing and deployed verification remain open. Application configuration stays disabled. Diabetes original redistribution terms remain uncertain and no verified original source establishes the secondary five-year target claim. SEC-001 and administrator credential rotation remain separate open tasks.
+
 ## INT-REPORT-001 — 2026-12-09
 
 - Git: created `integration/report-workflow` from `2c708255`; merged exact backend `1a27c406` (`93788de`) and frontend `7435247f` (`076533d`). Six shared-document conflicts were reconciled with both agents' entries retained.

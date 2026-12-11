@@ -1,5 +1,9 @@
 # Project status dashboard
 
+## BE-ML-001/002 — research inference development verified (2026-12-11)
+
+Secure pinned-artifact integration, exact isolated dependencies, strict staff-only inference/status APIs and actual synthetic heart/diabetes inference are verified locally. Feature flag is false by default; clinical inference remains inactive. Administrator cards expose verified internal evaluation metadata with no fabricated metrics. No patient records or existing services/databases were touched. Frontend role/capability alignment, live browser integration, Docker runtime integration and deployment verification remain pending; no clinical or release-readiness claim. See [handoff](../../backend/docs/research_ml.md) and current TEST_RESULTS evidence. SEC-001 and administrator credential rotation remain separate open items.
+
 INT-REPORT-001 (2026-12-09): Approved backend/frontend report branches merged locally; frontend document/PDF controls aligned to authenticated backend. Focused 81 backend and 132 frontend tests, build and lint passed. Guarded committed synthetic upload/uncorrected review API/DB lifecycle passed and scoped cleanup restored 104-table/1,081-column zero-row disposable baseline. Committed corrected amendments and browser workflows remain NOT_VERIFIED; immutable revision guards prohibit the required cleanup of such a committed fixture. No application database/service changes, push or ML activation.
 
 

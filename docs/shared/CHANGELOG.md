@@ -1,5 +1,9 @@
 # Coordinated development changelog
 
+## 2026-12-11 — BE-ML-001/002 research model integration
+
+Added disabled-by-default doctor/admin-only research status, heart and diabetes inference APIs; private pinned-artifact provisioning/loader; isolated exact-dependency Python worker with bounded lifecycle and strict input/output; real synthetic predict_proba verification; truthful administrator evaluation metadata; focused security/failure and regression evidence. Added diastolic-only diabetes mapping, explicit cohort/recall restrictions and no unestablished time-horizon claim. No frontend/deployment branch merge, retraining, clinical activation, patient persistence, database mutation or push. See [implementation handoff](../../backend/docs/research_ml.md) and TEST_RESULTS.
+
 INT-REPORT-001 (2026-12-09): Locally merged published backend and frontend medical report branches, reconciled six shared-document conflicts, enabled authenticated original/PDF controls with safe blob handling and focused tests, and added guarded committed synthetic report API/database lifecycle verification with scoped cleanup. Browser and committed corrected-amendment lifecycle remain open; no push or application database change.
 
 

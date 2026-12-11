@@ -1,5 +1,12 @@
 # Remaining tasks
 
+## BE-ML-001/002 — secure trained research models and inference APIs
+
+- Owner: Codex/backend. Date: 2026-12-11. Local backend research scope: `RESEARCH_INFERENCE_VERIFIED`; deployment/clinical readiness: NOT_VERIFIED.
+- Completed: owner-approved ZIP and artifact verification; private external storage; exact isolated Python 3.13 ML dependencies; trusted loader; strict schema/diastolic mapping; doctor/admin role boundary; status/heart/diabetes endpoints; verified administrator metrics; actual synthetic inference, focused security/failure tests and relevant regressions.
+- Remaining integration work: frontend owner narrows research roles and reviews capability activation; deployment owner supplies private Python 3.13 runtime/artifact mounts with matching nonroot UID and flock support; verify containers, browser and deployed availability before any controlled research activation. Existing Dockerfile is Python 3.11 and does not provide this worker. No approval to enable routine clinical inference exists. Diabetes raw-dataset redistribution remains uncertain.
+- Task-specific technical handoff: [research_ml.md](../../backend/docs/research_ml.md). No retraining, legacy clinical linkage, database mutation or push.
+
 ## INT-REPORT-001 — Combined medical report integration (2026-12-09)
 
 Status: PARTIALLY_VERIFIED on local `integration/report-workflow`. Contracts, frontend retrieval controls, source tests, guarded committed upload/uncorrected review, API checks and zero-row cleanup passed. Remaining: design an approved disposable-only way to verify committed corrected revisions and amendments while preserving immutable guards and zero-row baseline; obtain browser tooling for patient/doctor UI and response-loss verification; review the final local integration commit before approving any push. Do not weaken amendment immutability or operate on the application database. SEC-001 historical cleanup and administrator credential rotation remain open.

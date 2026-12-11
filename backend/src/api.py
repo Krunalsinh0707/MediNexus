@@ -20,6 +20,7 @@ from src.models import User as DBUser, PasswordResetOTP
 # Router Imports
 from src.routers import (
     auth_router,
+    research_ml_router,
     reports_router,
     cbc_router,
     admin_router,
@@ -174,6 +175,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 # ---------------- INCLUDE API ROUTERS ----------------
 app.include_router(auth_router.router)
+app.include_router(research_ml_router.router)
 app.include_router(reports_router.router)
 app.include_router(cbc_router.router)
 app.include_router(admin_router.router)

@@ -1,5 +1,9 @@
 # Frontend handoff
 
+## BE-ML-001/002 — backend contract available (2026-12-11, Codex)
+
+Read-only inspected published research frontend `1968263241c7c9015f91cccb467446fd78fb55b1`; no merge or frontend edit. The implemented status/heart/diabetes endpoints preserve its exact service/form/parser field names. Backend permits only `doctor`, `emergency_doctor`, `admin`, `hospital_admin`; frontend owner must remove `department_admin`/`research` from research access. Preserve diastolic confirmation, no historical BP reuse, no ethnicity collection, no autosave and no patient-facing inference. Existing capability defaults `statusEndpointImplemented=false` and `backendInferenceImplemented=false` require reviewed integrated synthetic activation; backend flag remains off. Diabetes target outputs deliberately omit the unestablished five-year onset horizon. Full request ranges, response/error contracts and availability codes: [research ML handoff](../../backend/docs/research_ml.md). Browser/deployed frontend integration is NOT_VERIFIED.
+
 ## INT-REPORT-001 frontend integration handoff (2026-12-09)
 
 Codex reconciled QA-BATCH-03A with the approved QA-BATCH-03B backend on local `integration/report-workflow`. Medical report original and PDF controls now call authenticated blob endpoints by numeric report ID, check PDF/image response media type, generate safe filenames, revoke object URLs, and show errors; the doctor queue also exposes both downloads. Legacy screening PDF controls remain on their separate patient-only route. Capability flags now reflect active backend image OCR and retrieval. Ambiguous upload response protection remains unchanged. Frontend source and response-loss tests passed 132/132, targeted ESLint passed, and Vite build passed. Browser interaction is NOT_VERIFIED because no browser binary/tooling is installed here.

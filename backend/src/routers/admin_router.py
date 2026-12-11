@@ -151,15 +151,9 @@ async def get_admin_stats(db: Session = Depends(get_db), current_user=Depends(ge
 
 @router.get("/admin/models")
 async def get_admin_models(db: Session = Depends(get_db), current_user=Depends(get_current_admin)):
-    return {"models": [
-        {"name": title, "algorithm": None, "accuracy": None, "precision": None,
-         "recall": None, "f1_score": None, "auc_roc": None,
-         "status": "Unavailable", "lastTrained": None, "color": color}
-        for title, color in [
-            ("Diabetes Classifier", "#0F9D8A"), ("Cardiac Risk Classifier", "#EF4444"),
-            ("Hypertension Predictor", "#F59E0B"), ("CBC Pattern Analyzer", "#6366F1"),
-        ]
-    ]}
+    from src.research_ml.service import admin_models
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(admin_models)
 
 
 @router.get("/admin/logs")

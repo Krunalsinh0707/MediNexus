@@ -1,5 +1,11 @@
 # API contracts and route inventory
 
+## BE-ML-001/002 — implemented research contract (2026-12-11)
+
+Registered `GET /ml/research/status`, `POST /ml/research/heart`, `POST /ml/research/diabetes`. Authentication is mandatory; only doctor/emergency_doctor/admin/hospital_admin may access these routes. Department administrators and the frontend's proposed research role are excluded by explicit task authorization. Heart accepts the 13 canonical UCI fields; diabetes requires explicit `diastolic_blood_pressure_mmhg` plus `blood_pressure_type="diastolic"` and the seven-feature mapping. Strict finite numeric/category/range rules reject extras and booleans; only declared optional measurements may be absent/null.
+
+Response field names match published frontend `1968263`: `model_slug`, `model_version`, `artifact_sha256`, `target_definition`, `predicted_class`, `probability`, `threshold_used`, `imputed_optional_features`, `research_only=true`, `clinically_validated=false`, `requires_doctor_review=true`, `limitations`, `disclaimer`. Status includes `backend_implemented`, `research_inference_enabled`, `inference_available`, and per-model enabled/status/reason/artifact_verified. Errors: 401/403/413/422/503; never fallback scores. `/admin/models` preserves card keys and existing authorization, returns verified internal metrics only when trusted artifacts verify, and explicitly distinguishes research/disabled/unavailable and deterministic/deferred models. Full exact field/range/status/error schemas and examples: [research ML handoff](../../backend/docs/research_ml.md). Inference is disabled by default; no legacy screening integration or persistence.
+
 ## INT-REPORT-001 verified combined report contract (2026-12-09)
 
 - The current backend accepts `POST /medical-reports/upload` multipart `file` plus optional `report_title` for a patient/user. It returns `report_id`, `extracted_parameters`, `extraction_status`, `extraction_source` and `validation_status`; OCR values remain unverified. `GET /medical-reports/my`, `/doctor/queue` and `/patient/{patient_id}` expose the aligned report ID, original filename, extraction and review projections. List authorization remains route specific.

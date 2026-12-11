@@ -1,5 +1,9 @@
 # Architecture decision register
 
+## BE-ML-001/002 — isolated trusted research worker (2026-12-11, implemented)
+
+Use a per-operation isolated Python 3.13 child with the five exact transferred ML dependencies, rather than changing the application environment. A shared per-root nonblocking file lock bounds child concurrency across API processes; 20-second timeout kills/reaps each child. Pin trusted package/file hashes in source, reject unprotected paths, deserialize only verified bytes, validate estimator classes/features and return actual probabilities. Keep inference disabled and separate from all patient workflows. Approved backend roles are doctor/emergency_doctor/admin/hospital_admin; this intentionally narrows the frontend proposal. Do not repeat the secondary diabetes five-year horizon claim without original-source proof. The host Python runtime was group-writable, so verification used a protected runtime copy without changing host or application dependencies. Deployment stays a separate unverified integration. [Details](../../backend/docs/research_ml.md).
+
 CLOUD-004 final review (2026-12-07): Closed a Docker volume-alias gap: inspect the backing volume, require local driver/scope without options and the exact mountpoint, and reject overlapping or ambiguous application mount paths. Eight added offline regressions pass; no Docker or database request was made.
 
 ## ADR-010 — Explicit Linux disposable approval and private artifact boundary

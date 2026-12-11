@@ -1,5 +1,11 @@
 # Security and clinical safety register
 
+## BE-ML-001/002 research boundary (2026-12-11)
+
+Only the exact owner-approved transfer and pinned artifacts can load; joblib executes trusted code, so hashes, private ownership, symlink rejection and exact dependencies are enforced before deserialization. API requests cannot choose paths, versions or arbitrary models, supply patient IDs, or assert population eligibility. Only approved doctor/admin roles may invoke status/inference. Flag defaults false; worker input/output/concurrency/time/resources are bounded and errors contain no paths/features or fabricated score. No patient/encounter/report/prescription/appointment writes, treatment suggestions, triage, clinical-chat linkage or legacy screening linkage were added.
+
+Heart is existing angiographic CAD classification on a small retrospective Cleveland referral cohort. Diabetes is a restricted female Pima heritage age>=21 source cohort, limited generalizability and 50% held-out recall; no ethnicity is inferred/collected. Neither has external clinical validation or suitability for general screening. An unestablished five-year target claim in secondary package documentation is excluded from API outputs. Raw diabetes redistribution rights remain uncertain; no raw datasets are tracked/downloaded. [Detailed boundaries and residual deployment work](../../backend/docs/research_ml.md). SEC-001 and credential rotation are unchanged separate issues.
+
 ## INT-REPORT-001 safety evidence and limit (2026-12-09)
 
 Authenticated report downloads use backend owner/clinical-history/assignment/signed-reviewer authorization; frontend requests blobs only via numeric IDs, accepts PDF/image media types, uses safe generated download names and revokes object URLs. Cross-patient original/PDF HTTP requests returned 404 in the synthetic committed test. OCR measurements stay explicitly unverified with NULL confidence; no model or RAG inference was enabled. The signed revision UPDATE/DELETE/TRUNCATE guard is intact. It prevents normal scoped deletion of committed corrected revisions; such a lifecycle cannot be claimed alongside the required final zero-row baseline without a separately designed, approved cleanup procedure. No real patient data or application database was used.

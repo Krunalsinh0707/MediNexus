@@ -1,5 +1,9 @@
 # Backend handoff
 
+## BE-ML-001/002 — isolated research inference (2026-12-11)
+
+Implemented staff-only status/heart/diabetes research APIs and verified administrator metadata. Approved package size/hash, CRC, complete manifest and per-file hashes/checksum lists passed before secure private extraction; pipelines remain outside Git. The API uses one bounded isolated Python 3.13.8 child per artifact root, exact transferred ML dependencies, hash-before-deserialization, strict features, timeout/reaping, private storage and safe error codes. Application flag remains false. Actual synthetic heart/diabetes probabilities: 0.1746287558789704 / 0.6978439610151341. See [architecture, contracts, setup, restrictions and deployment gaps](../../backend/docs/research_ml.md) and TEST_RESULTS. No DB connection, schema/data mutation, frontend edit, model retraining or application service startup. Frontend must narrow roles and review capability activation; Docker integration remains unverified.
+
 ## INT-REPORT-001 backend integration handoff (2026-12-09)
 
 The approved backend commit `1a27c406` merged unchanged. A new guarded test on the approved disposable target committed synthetic patient/doctor/upload and an uncorrected review; a separate connection observed the report, extraction and signed review. Minimal HTTP route tests verified `/my`, original download, PDF export, private headers and cross-patient 404. Scoped row/file cleanup passed and admin/test independent verifiers returned zero rows. Corrected review and append-only amendment remain proven only in the prior rollback-only native test: committed revision 2 is protected by an immutable UPDATE/DELETE/TRUNCATE trigger, so it cannot be removed for the mandated zero-row baseline without weakening the guard. No application database or existing service was accessed or changed.
