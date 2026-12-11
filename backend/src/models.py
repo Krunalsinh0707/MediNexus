@@ -500,6 +500,36 @@ class ClinicalChatOperation(Base):
         CheckConstraint("response_status = 200", name="ck_clinical_chat_operation_response_status"),
     )
 
+class AppointmentOperation(Base):
+    """Terminal direct appointment result, committed with every mutation effect."""
+    __tablename__ = "appointment_operations"
+
+    id = Column(BigInteger, Identity(), primary_key=True)
+    actor_user_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    operation_type = Column(String(32), nullable=False)
+    key = Column(Uuid(as_uuid=True), nullable=False)
+    appointment_id = Column(Integer, ForeignKey("appointments.id", ondelete="RESTRICT"), nullable=False)
+    request_hmac = Column(LargeBinary(32), nullable=False)
+    hmac_key_version = Column(SmallInteger, nullable=False)
+    canonicalization_version = Column(SmallInteger, nullable=False)
+    outcome = Column(String(16), nullable=False)
+    response_status = Column(SmallInteger, nullable=False)
+    response_schema_version = Column(SmallInteger, nullable=False)
+    response_json = Column(JSON().with_variant(JSONB, "postgresql"), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("actor_user_id", "operation_type", "key", name="uq_appointment_operation_identity"),
+        Index("ix_appointment_operations_appointment_id", "appointment_id"),
+        CheckConstraint("length(request_hmac) = 32", name="ck_appointment_operation_hmac_length"),
+        CheckConstraint("operation_type IN ('appointment_cancel', 'appointment_reschedule')", name="ck_appointment_operation_type"),
+        CheckConstraint("hmac_key_version > 0 AND canonicalization_version > 0 AND response_schema_version > 0", name="ck_appointment_operation_versions"),
+        CheckConstraint("(outcome = 'succeeded' AND response_status = 200) OR (outcome = 'rejected' AND response_status IN (400, 409))", name="ck_appointment_operation_outcome"),
+        CheckConstraint("completed_at >= created_at", name="ck_appointment_operation_timestamps"),
+    )
+
+
 class ClinicalAssignment(Base):
     __tablename__ = "clinical_assignments"
 

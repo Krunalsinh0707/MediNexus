@@ -27,7 +27,7 @@ sys.path.insert(0, str(BACKEND / "tests"))
 
 from scripts import bootstrap_fresh_db as base  # noqa: E402
 from disposable_lab_harness import (  # noqa: E402
-    EXPECTED_HEAD, verify_schema_layout, verify_required_objects, verify_operation_objects,
+    verify_schema_layout, verify_required_objects, verify_operation_objects,
 )
 from integration_harness import IntegrationSafetyError  # noqa: E402
 from linux_disposable_target import load_profile, verify_container  # noqa: E402
@@ -36,6 +36,9 @@ from scripts.linux_schema_catalog import verify_catalog, verify_inventory
 from src.patient_identity_db import MRN_FUNCTION_DDL  # noqa: E402
 from src.medical_review_db_v1 import VALIDATE_INSERT_FUNCTION_SQL, IMMUTABLE_FUNCTION_SQL  # noqa: E402
 
+
+# Current fresh-schema contract; historical DB-003 harness remains pinned to d3e4f5a6b7c8.
+EXPECTED_HEAD = "f0a1b2c3d4e5"
 
 class InitializationStopped(IntegrationSafetyError):
     """State must be independently inspected; this exception grants no retry."""
@@ -421,13 +424,22 @@ def verify_guards_and_acl(connection, settings, metadata):
         reject("Unexpected clinical guard execution grants")
 
 
-def verify_installed(connection, settings):
+def metadata_for_revision(revision):
+    metadata = base.current_metadata()
+    if revision == "d3e4f5a6b7c8":
+        metadata.remove(metadata.tables["appointment_operations"])
+    elif revision != EXPECTED_HEAD:
+        reject("Unsupported explicit schema verification revision")
+    return metadata
+
+
+def verify_installed(connection, settings, *, revision=EXPECTED_HEAD):
     """Catalog/empty-data proof, shared by precommit and independent verification."""
     helper_proof(connection)
     base.validated_module_ddl()
     source_head()
-    metadata = base.current_metadata()
-    if connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all() != [EXPECTED_HEAD]:
+    metadata = metadata_for_revision(revision)
+    if connection.execute(text("SELECT version_num FROM public.alembic_version")).scalars().all() != [revision]:
         reject("Installed Alembic revision differs")
     verify_schema_layout(connection, metadata)
     verify_required_objects(connection)

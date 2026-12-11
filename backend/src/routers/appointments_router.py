@@ -1,7 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Header
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
 from src.database import get_db
 from src.models import Appointment, Doctor, Department, User, Notification, AuditLog
@@ -13,7 +17,29 @@ from src.appointment_service import APPOINTMENT_TRANSITIONS, SchedulingError, bo
 from src.clinical_chat.clinical_actions import cancel_patient_appointment
 from src.encounter_models import Encounter
 
-router = APIRouter(prefix="/appointments", tags=["Appointments"])
+class AppointmentRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        async def handle(request):
+            no_store = (request.headers.get("Idempotency-Key") is not None
+                        or request.url.path.startswith("/appointments/operations/"))
+            try:
+                response = await handler(request)
+            except HTTPException as exc:
+                if no_store:
+                    exc.headers = {**(exc.headers or {}), "Cache-Control": "no-store"}
+                raise
+            except RequestValidationError as exc:
+                if not no_store:
+                    raise
+                response = await request_validation_exception_handler(request, exc)
+            if no_store:
+                response.headers["Cache-Control"] = "no-store"
+            return response
+        return handle
+
+
+router = APIRouter(prefix="/appointments", tags=["Appointments"], route_class=AppointmentRoute)
 
 ALLOWED_APPOINTMENT_STATUSES = {"REQUESTED", "CONFIRMED", "REJECTED", "CANCELLED", "COMPLETED", "NO_SHOW"}
 class AppointmentCreate(BaseModel):
@@ -49,55 +75,84 @@ def _appointment_error(exc):
                          detail={"code": exc.code, "message": exc.message})
 
 
-@router.post("/{appointment_id}/cancel")
-def cancel_appointment(appointment_id: int, db: Session = Depends(get_db),
-                       current_user=Depends(get_current_user)):
-    patient_id = _patient_appointment_actor(current_user)
-    try:
-        result = cancel_patient_appointment(db, patient_id, appointment_id)
-        if not result["success"]:
-            code = result["error"]
-            if code == "NOT_AUTHORIZED":
-                code = "NOT_FOUND"
-            status = 404 if code == "NOT_FOUND" else 409
-            raise HTTPException(status_code=status, detail={"code": code, "message":
-                                "Appointment not found." if status == 404 else result["message"]})
-        app = db.query(Appointment).filter(Appointment.id == appointment_id).first()
-        db.add(AuditLog(user_id=patient_id, action="appointment_cancelled",
-                        details={"appointment_id": appointment_id}))
-        state = _appointment_state(app)
-        db.commit()
-        return state
-    except Exception:
-        db.rollback()
-        raise
+def _cancel_mutation(db, patient_id, appointment_id):
+    result = cancel_patient_appointment(db, patient_id, appointment_id)
+    if not result["success"]:
+        code = result["error"]
+        if code == "NOT_AUTHORIZED":
+            code = "NOT_FOUND"
+        status = 404 if code == "NOT_FOUND" else 409
+        raise HTTPException(status_code=status, detail={"code": code, "message":
+                            "Appointment not found." if status == 404 else result["message"]})
+    app = db.query(Appointment).filter(Appointment.id == appointment_id).first()
+    db.add(AuditLog(user_id=patient_id, action="appointment_cancelled",
+                    details={"appointment_id": appointment_id}))
+    return _appointment_state(app)
 
 
-@router.post("/{appointment_id}/reschedule")
-def reschedule_appointment(appointment_id: int, data: AppointmentReschedule,
-                           db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    patient_id = _patient_appointment_actor(current_user)
+def _reschedule_mutation(db, patient_id, appointment_id, data):
     try:
         app = reschedule(db, patient_id=patient_id, appointment_id=appointment_id,
                          target_date=data.appointment_date, slot=data.time_slot)
-        state = _appointment_state(app)
-        db.commit()
-        return state
+        return _appointment_state(app)
     except SchedulingError as exc:
-        db.rollback()
         if exc.code == "NOT_AUTHORIZED":
             raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message":
                                 "Appointment not found."}) from exc
         raise _appointment_error(exc) from exc
     except HTTPException as exc:
-        db.rollback()
         if exc.status_code == 409:
             raise HTTPException(status_code=409, detail={"code": "VISIT_WORKFLOW_REQUIRED",
                                                         "message": exc.detail}) from exc
         raise
+
+
+def _direct_mutation(db, actor, appointment_id, operation_type, key, payload, mutate):
+    if key is not None:
+        from src.appointment_operations import execute_keyed, NO_STORE
+        body, status, replayed = execute_keyed(
+            db, actor_id=actor, operation_type=operation_type, key_value=key,
+            appointment_id=appointment_id, payload=payload, mutate=mutate)
+        return JSONResponse(body, status_code=status,
+                            headers={**NO_STORE, "Idempotency-Replayed": str(replayed).lower()})
+    try:
+        result = mutate()
+        db.commit()
+        return result
     except Exception:
         db.rollback()
         raise
+
+
+@router.post("/{appointment_id}/cancel")
+def cancel_appointment(appointment_id: int, db: Session = Depends(get_db),
+                       current_user=Depends(get_current_user),
+                       idempotency_key: Annotated[Optional[str], Header(alias="Idempotency-Key")] = None):
+    patient_id = _patient_appointment_actor(current_user)
+    return _direct_mutation(db, patient_id, appointment_id, "appointment_cancel", idempotency_key, {},
+                            lambda: _cancel_mutation(db, patient_id, appointment_id))
+
+
+@router.post("/{appointment_id}/reschedule")
+def reschedule_appointment(appointment_id: int, data: AppointmentReschedule,
+                           db: Session = Depends(get_db), current_user=Depends(get_current_user),
+                           idempotency_key: Annotated[Optional[str], Header(alias="Idempotency-Key")] = None):
+    patient_id = _patient_appointment_actor(current_user)
+    return _direct_mutation(db, patient_id, appointment_id, "appointment_reschedule", idempotency_key,
+                            data.model_dump(), lambda: _reschedule_mutation(db, patient_id, appointment_id, data))
+
+
+@router.get("/operations/{operation_type}/{key}")
+def get_appointment_operation(operation_type: str, key: str,
+                              db: Session = Depends(get_db), current_user=Depends(get_current_user)):
+    from src.appointment_operations import reconcile, NO_STORE
+    patient_id = _patient_appointment_actor(current_user)
+    result = reconcile(db, actor_id=patient_id, operation_type=operation_type, key_value=key)
+    if result is None:
+        return JSONResponse({"detail": {"code": "OPERATION_IN_PROGRESS",
+                                        "message": "Operation is still being resolved."}},
+                            status_code=202, headers={**NO_STORE, "Retry-After": "2"})
+    return JSONResponse(result, headers=NO_STORE)
 
 @router.post("")
 def book_appointment(

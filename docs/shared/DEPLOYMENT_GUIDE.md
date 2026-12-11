@@ -1,5 +1,9 @@
 # Deployment and operations guide
 
+## BE-008 migration and activation gate (2026-12-11)
+
+Do not deploy the BE-008 source against old d3e4f5a6b7c8 schema: startup requires new sole head f0a1b2c3d4e5, 105 application tables/1095 columns. No migration has been executed. Only the separately authorized exact-profile Linux disposable migration/testing sequence may run first; application DB remains prohibited. Dedicated HMS_APPOINTMENT_HMAC_ACTIVE_VERSION/HMS_APPOINTMENT_HMAC_KEYS_JSON must be stable independent random keys with historical versions retained. Legacy unkeyed route behavior remains, but does not bypass the source-head schema gate. Keep FE-008 VITE_ENABLE_BE008_APPOINTMENT_RECOVERY disabled until native proof, published-validator rejection/retry/refresh follow-ups and combined integration review. Existing CORS exposes replay/retry headers; Cache-Control is safelisted. Do not change proxy, model artifacts, inference dependencies or disabled research-ML default. [Exact migration/verification/recovery procedure](../../backend/docs/be008_appointment_reliability.md).
+
 ## BE-ML-001/002 isolated worker requirements (2026-12-11)
 
 `HMS_ENABLE_RESEARCH_ML_INFERENCE=false` remains the default. `HMS_RESEARCH_ML_ARTIFACT_ROOT` and `HMS_RESEARCH_ML_PYTHON` are optional absolute operator configuration; missing/untrusted/incompatible state fails closed. Provision only the approved package into private external storage and install `backend/requirements-research-inference.txt` in a protected Python 3.13 environment. Existing application dependencies must not be replaced/downgraded. The local verified runtime is Python 3.13.8; training used 3.13.18.

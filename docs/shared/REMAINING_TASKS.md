@@ -1,5 +1,9 @@
 # Remaining tasks
 
+## BE-008 current allocation and completion boundary (2026-12-11)
+
+Codex/backend allocated by explicit owner request; backend offline scope IMPLEMENTATION_VERIFIED_NATIVE_PENDING, superseding the historical unassigned/not-started entry below. Dedicated appointment_operations and keyed request coordinator/reconciliation are implemented with migration f0a1b2c3d4e5 (105 tables/1095 columns expected), independent HMAC keys and historical terminal replay. Offline 135 passed; nine native cases prepared/skipped. No DB/service/migration execution. One consolidated approval is required for exact-profile disposable schema change, independent admin/owner/test checks, synthetic tests and scoped cleanup under the [reviewable execution plan](../../backend/docs/be008_appointment_reliability.md). Native proof, frontend rejection/retry/refresh follow-ups and combined integration remain open; FE-008 stays disabled, no exactly-once claim across different keys. Existing SEC-001/credential rotation remain separate open work.
+
 ## BE-ML-001/002 — secure trained research models and inference APIs
 
 - Owner: Codex/backend. Date: 2026-12-11. Local backend research scope: `RESEARCH_INFERENCE_VERIFIED`; deployment/clinical readiness: NOT_VERIFIED.

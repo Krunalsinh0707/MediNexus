@@ -1,5 +1,9 @@
 # Security and clinical safety register
 
+## BE-008 durable operation boundaries (2026-12-11)
+
+Patient/user role and current ownership are enforced for direct mutation, replay and actor-scoped lookup; foreign keys return non-disclosing no-result. Dedicated independently versioned HMAC config rejects malformed/missing settings and configured JWT/chat secret reuse; fingerprints/secrets are not logged or returned. Only minimal terminal snapshot is stored; no raw request/reason/clinical notes. FK RESTRICT and indefinitely retained identities require future privacy/retention review before deletions. Savepoint rollback precedes terminal business rejection persistence; unexpected/transient/authorization failures are not cached. Ambiguous COMMIT returns unresolved and never automatically re-executes. Missing GET result cannot rule out delayed POST; historical snapshot is not current appointment state; different keys are independent. Existing encounter, slot, clinical-chat and research-ML safety guards remain intact. No native DB/migration action occurred; [guarded native plan](../../backend/docs/be008_appointment_reliability.md) requires approval.
+
 ## BE-ML-001/002 research boundary (2026-12-11)
 
 Only the exact owner-approved transfer and pinned artifacts can load; joblib executes trusted code, so hashes, private ownership, symlink rejection and exact dependencies are enforced before deserialization. API requests cannot choose paths, versions or arbitrary models, supply patient IDs, or assert population eligibility. Only approved doctor/admin roles may invoke status/inference. Flag defaults false; worker input/output/concurrency/time/resources are bounded and errors contain no paths/features or fabricated score. No patient/encounter/report/prescription/appointment writes, treatment suggestions, triage, clinical-chat linkage or legacy screening linkage were added.

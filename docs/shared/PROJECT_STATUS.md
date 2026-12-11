@@ -1,5 +1,9 @@
 # Project status dashboard
 
+## BE-008 — backend implementation verified; native pending (2026-12-11)
+
+Dedicated appointment mutation idempotency/reconciliation, migration f0a1b2c3d4e5, versioned HMAC configuration, transaction safety, guarded migration procedure and native tests are implemented. Focused offline:135 passed, nine native skipped, nine existing Pydantic warnings; source compilation/diff/upload guard pass. No database connection/migration/service action was performed. Existing installed 104/1081/d3 baseline is historical, not freshly observed. Next requires consolidated guarded disposable migration + native verification approval, then published FE-008 rejection/retry/refresh safety follow-ups and combined integration proof. FE-008 activation remains disabled; report/ML/clinical safety restrictions remain. [Handoff](../../backend/docs/be008_appointment_reliability.md).
+
 ## BE-ML-001/002 — research inference development verified (2026-12-11)
 
 Secure pinned-artifact integration, exact isolated dependencies, strict staff-only inference/status APIs and actual synthetic heart/diabetes inference are verified locally. Feature flag is false by default; clinical inference remains inactive. Administrator cards expose verified internal evaluation metadata with no fabricated metrics. No patient records or existing services/databases were touched. Frontend role/capability alignment, live browser integration, Docker runtime integration and deployment verification remain pending; no clinical or release-readiness claim. See [handoff](../../backend/docs/research_ml.md) and current TEST_RESULTS evidence. SEC-001 and administrator credential rotation remain separate open items.

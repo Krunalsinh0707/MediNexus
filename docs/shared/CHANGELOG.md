@@ -1,5 +1,9 @@
 # Coordinated development changelog
 
+## 2026-12-11 — BE-008 durable direct appointment operations
+
+Added dedicated appointment operation model/revision f0a1b2c3d4e5, optional keyed cancel/reschedule with minimal terminal historical replay, actor-scoped reconciliation, independent versioned HMAC and PostgreSQL advisory/row-lock coordination. Confirmed business rejections use savepoint rollback before persistence; uncertain failures remain unresolved without automatic retry. Legacy unkeyed successful responses preserved. Added guarded exact-target migration/all-role verifier, current fresh-schema expectations, nine gated native tests and focused offline evidence. No database/service/migration execution, frontend implementation, ML dependency/artifact changes or push. [Handoff and approval plan](../../backend/docs/be008_appointment_reliability.md).
+
 ## 2026-12-11 — BE-ML-001/002 research model integration
 
 Added disabled-by-default doctor/admin-only research status, heart and diabetes inference APIs; private pinned-artifact provisioning/loader; isolated exact-dependency Python worker with bounded lifecycle and strict input/output; real synthetic predict_proba verification; truthful administrator evaluation metadata; focused security/failure and regression evidence. Added diastolic-only diabetes mapping, explicit cohort/recall restrictions and no unestablished time-horizon claim. No frontend/deployment branch merge, retraining, clinical activation, patient persistence, database mutation or push. See [implementation handoff](../../backend/docs/research_ml.md) and TEST_RESULTS.
