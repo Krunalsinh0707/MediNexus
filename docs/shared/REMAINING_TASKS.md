@@ -1,5 +1,11 @@
 # Remaining tasks
 
+## QA-BATCH-03A — Medical report, OCR, and PDF frontend integration (`feature/frontend-report-workflow`)
+
+- **Priority / owner / status:** P0 / Antigravity (frontend reconciled on `development/codespaces-baseline` `2c70825`) + Codex (backend handoff pending) / `UNIT_VERIFIED` offline (2026-12-09; live integration `NOT_VERIFIED`).
+- **Scope:** Reconciled 17 frontend files (`OwnReportFlow.jsx`, `ReportProcessingUI.jsx`, `ReportDetailModal.jsx`, `MyReports.jsx`, `DoctorReports.jsx`, `DoctorPatientView.jsx`, `MedicalReports.jsx`, `SubmitReportModal.jsx`, `PatientDashboard.jsx`, `AIAnalysisCard.jsx`, `clinicalDisplayHelpers.js`/`.test.js`, `ReportContext.jsx`, `useReports.js`, `medicalReportsService.js`, `medicalReportWorkflow.js`/`.test.js`) with ambiguous post-transfer upload/cancel protection and zero regression to Codespaces auth/proxy/emergency/appointment changes.
+- **Backend follow-ups handed off to Codex ([BACKEND_HANDOFF](BACKEND_HANDOFF.md)):** Image OCR activation in `POST /medical-reports/upload`, structured measurement/confidence schema & field consistency across report endpoints, `DoctorReviewCreate.corrected_parameters` persistence, temporary upload cleanup in `POST /cbc/upload-report`, proposed `GET /medical-reports/{report_id}/file` original-document retrieval, and proposed `GET /medical-reports/{report_id}/pdf` export.
+
 GIT-SYNC-001 (2026-12-09): Source-only Codespaces development-branch candidate prepared in a protected external copy; owner approval of exact commit, branch and SEC-001 findings required before a normal push. Windows QA-BATCH-03A worktree/history must be inspected and protected before it consumes the baseline. Historical SEC-001 public uploads, provenance/redistribution review and administrator credential rotation remain open.
 
 QA-BATCH-02 (2026-12-09): Source and scoped persisted workflow verification complete. Next: live browser smoke with synthetic accounts for patient submission, authorized queue/assignment/status, appointment confirm/reject, check-in, linked encounter and encounter-driven completion; check direct route rejection. BE-008 durable direct appointment idempotency, SEC-001 and administrator rotation remain separate open tasks.

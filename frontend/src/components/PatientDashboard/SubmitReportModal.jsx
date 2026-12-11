@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
-import { X, Send, ShieldCheck, AlertCircle, CheckCircle2, User, Building } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { X, Send, ShieldCheck, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { submitReportForReview } from '../../services/medicalReportsService';
+import { extractApiErrorMessage } from '../../pages/authFormUtils';
 
-const SubmitReportModal = ({ 
-  isOpen, 
-  onClose, 
-  report, 
-  doctors = [], 
-  departments = [], 
-  onSubmitted 
+const SubmitReportModal = ({
+  isOpen,
+  onClose,
+  report,
+  doctors = [],
+  departments = [],
+  onSubmitted
 }) => {
   const [selectedDoctorId, setSelectedDoctorId] = useState(report?.doctor_id || '');
   const [selectedDeptId, setSelectedDeptId] = useState(report?.department_id || '');
@@ -16,49 +17,79 @@ const SubmitReportModal = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successResult, setSuccessResult] = useState(null);
+  const inFlightRef = useRef(false);
+
+  const handleClose = useCallback(() => {
+    if (inFlightRef.current) return;
+    setError(null);
+    setSuccessResult(null);
+    setNotes('');
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedDoctorId(report?.doctor_id || '');
+    setSelectedDeptId(report?.department_id || '');
+    setError(null);
+    setSuccessResult(null);
+    setNotes('');
+  }, [isOpen, report?.id, report?.doctor_id, report?.department_id]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        handleClose();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleClose]);
 
   if (!isOpen || !report) return null;
 
-  // Filter doctors by selected department if any
-  const availableDoctors = selectedDeptId 
+  const availableDoctors = selectedDeptId
     ? doctors.filter(d => String(d.department_id) === String(selectedDeptId))
     : doctors;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (loading || inFlightRef.current) return;
+
     if (!selectedDoctorId) {
-      setError("Please select a physician to review your medical report.");
+      setError('Please select a physician to review your medical report.');
       return;
     }
 
+    inFlightRef.current = true;
     setLoading(true);
     setError(null);
 
     try {
-      const res = await submitReportForReview(report.id, Number(selectedDoctorId), notes);
+      const res = await submitReportForReview(report.id, Number(selectedDoctorId), notes.trim());
       setSuccessResult(res);
       if (onSubmitted) {
         onSubmitted(res);
       }
     } catch (err) {
-      console.error("Failed to submit report for review:", err);
-      const detail = err.response?.data?.detail || err.message || "Failed to submit report. Please try again.";
-      setError(detail);
+      console.error('Failed to submit report for review:', err);
+      setError(extractApiErrorMessage(err, 'Failed to submit report. Please try again.'));
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   };
 
-  const handleClose = () => {
-    setError(null);
-    setSuccessResult(null);
-    setNotes('');
-    onClose();
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-      <div 
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
+      onClick={handleClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="submit-report-modal-title"
         className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden transition-all"
         onClick={e => e.stopPropagation()}
       >
@@ -69,7 +100,7 @@ const SubmitReportModal = ({
               <Send size={16} />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900">
+              <h3 id="submit-report-modal-title" className="text-sm font-bold text-slate-900">
                 Submit Report to Physician
               </h3>
               <p className="text-[11px] text-slate-500 font-medium">
@@ -77,9 +108,12 @@ const SubmitReportModal = ({
               </p>
             </div>
           </div>
-          <button 
+          <button
+            type="button"
+            aria-label="Close submission dialog"
+            disabled={loading}
             onClick={handleClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50"
           >
             <X size={16} />
           </button>
@@ -104,6 +138,7 @@ const SubmitReportModal = ({
             </div>
             <div className="pt-2">
               <button
+                type="button"
                 onClick={handleClose}
                 className="px-5 py-2 bg-[#0D9488] hover:bg-teal-700 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer"
               >
@@ -127,7 +162,7 @@ const SubmitReportModal = ({
             </div>
 
             {error && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-xs text-red-700">
+              <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-xs text-red-700">
                 <AlertCircle size={15} className="shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
@@ -135,16 +170,18 @@ const SubmitReportModal = ({
 
             {/* Department Filter (Optional) */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="submit-report-dept" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Hospital Department
               </label>
               <select
+                id="submit-report-dept"
                 value={selectedDeptId}
+                disabled={loading}
                 onChange={e => {
                   setSelectedDeptId(e.target.value);
                   setSelectedDoctorId('');
                 }}
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-[#0D9488]"
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-[#0D9488] disabled:opacity-60"
               >
                 <option value="">All Clinical Departments</option>
                 {departments.map(d => (
@@ -155,14 +192,16 @@ const SubmitReportModal = ({
 
             {/* Doctor Selection */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="submit-report-doctor" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Select Attending Physician <span className="text-red-500">*</span>
               </label>
               <select
+                id="submit-report-doctor"
                 value={selectedDoctorId}
+                disabled={loading}
                 onChange={e => setSelectedDoctorId(e.target.value)}
                 required
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-[#0D9488]"
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-[#0D9488] disabled:opacity-60"
               >
                 <option value="">Choose a physician...</option>
                 {availableDoctors.map(doc => (
@@ -175,15 +214,17 @@ const SubmitReportModal = ({
 
             {/* Optional Clinical Message */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label htmlFor="submit-report-notes" className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Message / Symptoms for Physician <span className="text-slate-400 font-normal">(Optional)</span>
               </label>
               <textarea
+                id="submit-report-notes"
                 value={notes}
+                disabled={loading}
                 onChange={e => setNotes(e.target.value)}
                 rows={3}
                 placeholder="Describe any symptoms, medication changes, or specific questions for the physician..."
-                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-[#0D9488] resize-none"
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-[#0D9488] resize-none disabled:opacity-60"
               />
             </div>
 
@@ -199,8 +240,9 @@ const SubmitReportModal = ({
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
               <button
                 type="button"
+                disabled={loading}
                 onClick={handleClose}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition-colors cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
