@@ -1,5 +1,13 @@
 # Test and verification register
 
+## QA-BATCH-05A — 2026-12-09
+
+- Branch: `feature/frontend-final-polish` created from verified shared baseline `2c708255acbce08d0f4f9ab1b427532ee8fe4f00`; published branches `feature/frontend-report-workflow` (`7435247f9814cda7386a37104144ee2bc42a11d8`) and `feature/frontend-research-ml` (`1968263241c7c9015f91cccb467446fd78fb55b1`) untouched.
+- Full frontend source and response-loss Node test suites (`node --test --test-timeout=15000 --test-concurrency=1` across `frontend/src/**/*.test.js` and `frontend/test_tools/*.test.js`, including 6 new regression tests in `frontend/src/components/clinicalHeaderModel.test.js`): 158 passed, 0 failed, 0 skipped (duration 6562.2 ms; exit 0). Note: Node tests ran via `--concurrency=1` and verify source/model/static-contract invariants; live browser/DOM E2E against a running backend + PostgreSQL was NOT run.
+- Targeted ESLint (`npx eslint` across all 30 modified/new `.js`/`.jsx` files in `frontend/src`): exit 0, 0 errors, 0 warnings (including `App.jsx` after `LayoutContext.js` extraction clearing `react-refresh/only-export-components`).
+- Production build (`npm run build`, Vite v8.3.3): 3166 modules transformed, built in 19.24s, exit 0 (existing chunk-size advisory warning preserved).
+- Diff and upload checks (`git diff --check` and `python backend/scripts/check_tracked_uploads.py`): exit 0 (`Upload tracking check passed: no runtime upload files tracked.`).
+
 ## FE-ML-001 — 2026-12-09 (feature/frontend-research-ml)
 
 - Verified `D:\PROJECTS\MediNexus-ML\medinexus_ml_integration_package.zip` SHA-256 (`898C70AFED1D9FB62A274ADC6730A780E47040E413A51E68EBF8117AB5C33F3F`) and branched `feature/frontend-research-ml` directly from `2c708255acbce08d0f4f9ab1b427532ee8fe4f00` without touching `feature/frontend-report-workflow` (`7435247f9814cda7386a37104144ee2bc42a11d8`).

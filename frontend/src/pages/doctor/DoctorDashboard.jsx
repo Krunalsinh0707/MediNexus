@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom';
 import { getDoctorAppointments, updateAppointmentStatus, getDoctorProfile } from '../../services/hospitalService';
 import { getReportsPendingReview } from '../../services/medicalReportsService';
 import { clinicalWriteError } from '../clinicalWriteErrors';
+import { useDialogAccessibility } from '../../components/appointments/modalFocusTrap';
 
 const DoctorDashboard = () => {
   const { user } = useAuth();
@@ -25,22 +26,22 @@ const DoctorDashboard = () => {
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [selectedApp, setSelectedApp] = useState(null);
   const [rejectNotes, setRejectNotes] = useState('');
+  const rejectDialogRef = useRef(null);
+  const rejectNotesRef = useRef(null);
+
+  useDialogAccessibility({
+    isOpen: rejectModalOpen && Boolean(selectedApp),
+    dialogRef: rejectDialogRef,
+    initialFocusRef: rejectNotesRef,
+    onClose: () => {
+      setRejectModalOpen(false);
+      setSelectedApp(null);
+    },
+  });
 
   useEffect(() => {
     fetchDashboardData();
   }, []);
-
-  useEffect(() => {
-    if (!rejectModalOpen) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        setRejectModalOpen(false);
-        setSelectedApp(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [rejectModalOpen]);
 
   const fetchDashboardData = async () => {
     setLoading(true);
@@ -273,6 +274,7 @@ const DoctorDashboard = () => {
 
                   <div className="flex items-center gap-2 shrink-0">
                     <button
+                      type="button"
                       onClick={() => handleStatusChange(app.id, 'CONFIRMED')}
                       disabled={actionLoading === app.id}
                       className="px-3 py-1.5 bg-[#0F9D8A] hover:bg-teal-700 text-white rounded-lg text-xs font-bold transition-colors shadow-xs disabled:opacity-50 flex items-center gap-1"
@@ -281,6 +283,7 @@ const DoctorDashboard = () => {
                       <span>Confirm</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => openRejectModal(app)}
                       disabled={actionLoading === app.id}
                       className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1"
@@ -456,6 +459,7 @@ const DoctorDashboard = () => {
           onClick={() => { setRejectModalOpen(false); setSelectedApp(null); }}
         >
           <div
+            ref={rejectDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="doc-dash-reject-title"
@@ -488,6 +492,7 @@ const DoctorDashboard = () => {
                 Reason for Decline <span className="text-rose-500">*</span>
               </label>
               <textarea
+                ref={rejectNotesRef}
                 id="doc-dash-reject-notes"
                 rows="3"
                 value={rejectNotes}

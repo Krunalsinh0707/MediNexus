@@ -27,6 +27,8 @@ export default function MedicationOrdersPanel({ encounter, doctorId, allergyCont
   const [message, setMessage] = useState('');
   const [unavailable, setUnavailable] = useState(false);
   const [retryable, setRetryable] = useState(false);
+  const [cancellingItem, setCancellingItem] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   const load = useCallback(async () => {
     if (!encounter?.id) return;
@@ -94,16 +96,19 @@ export default function MedicationOrdersPanel({ encounter, doctorId, allergyCont
     }, 'Prescription draft created. Review and sign it before it is shared as a signed medication order.');
   };
 
-  const transition = (item, status) => {
-    let reason = null;
-    if (status === 'CANCELLED') {
-      reason = window.prompt('Reason for cancelling this prescription')?.trim();
-      if (!reason) return;
+  const transition = (item, status, explicitReason = null) => {
+    if (status === 'CANCELLED' && !explicitReason) {
+      setCancellingItem(item);
+      setCancelReason('');
+      return;
     }
     run(
-      () => transitionMedicationOrder(item.order.id, { expected_version: item.order.version, status, reason }),
+      () => transitionMedicationOrder(item.order.id, { expected_version: item.order.version, status, reason: explicitReason }),
       status === 'SIGNED' ? 'Prescription signed.' : 'Prescription cancelled.',
-    );
+    ).then(() => {
+      setCancellingItem(null);
+      setCancelReason('');
+    });
   };
 
   const canPrescribe = encounter?.doctor_id === doctorId && encounter?.status === 'IN_PROGRESS';
@@ -125,6 +130,7 @@ export default function MedicationOrdersPanel({ encounter, doctorId, allergyCont
         <p className="text-xs text-slate-500">{medicationStatusMessage(item.order.status)}</p>
         {(item.medication.allergy_warnings || []).map((warning, index) => <p key={`${warning.source}-${index}`} className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><strong>Allergy review:</strong> {warning.message} ({warning.substance})</p>)}
         <div className="flex gap-2">{(item.order.allowed_actions || []).map(action => <button type="button" key={action} disabled={busy} className={action === 'CANCELLED' ? 'rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-50' : button} onClick={() => transition(item, action)}>{orderActionLabel(action)}</button>)}</div>
+        {cancellingItem?.order?.id === item.order.id && <form onSubmit={e => { e.preventDefault(); if (cancelReason.trim()) transition(item, 'CANCELLED', cancelReason.trim()); }} className="rounded-xl border border-rose-200 bg-rose-50/40 p-3 space-y-2"><label className="block text-xs font-semibold text-rose-900">Reason for cancelling this prescription<textarea required maxLength={4000} className={field} value={cancelReason} onChange={e => setCancelReason(e.target.value)} /></label><div className="flex gap-2"><button type="submit" disabled={busy || !cancelReason.trim()} className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Confirm cancellation</button><button type="button" className="rounded-xl border px-3 py-1.5 text-xs font-bold" onClick={() => { setCancellingItem(null); setCancelReason(''); }}>Cancel</button></div></form>}
       </article>)}</div>}
       {canPrescribe && <form className="space-y-3 border-t border-slate-200 pt-4" onSubmit={submit}>
         <h3 className="font-bold text-slate-900">New prescription draft</h3>

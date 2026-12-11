@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  UserCheck, Building, Calendar, Search, Award
+  UserCheck, Building, Calendar, Search, Award, AlertTriangle
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getAllDoctors, getDepartments } from '../../services/hospitalService';
@@ -11,27 +11,40 @@ const DoctorsPage = () => {
   const [doctors, setDoctors] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
 
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      try {
-        const [docs, depts] = await Promise.all([
-          getAllDoctors().catch(() => []),
-          getDepartments().catch(() => [])
-        ]);
-        setDoctors(docs || []);
-        setDepartments(depts || []);
-      } catch (err) {
-        console.error("Failed to load doctor directory:", err);
-      } finally {
-        setLoading(false);
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [docsRes, deptsRes] = await Promise.allSettled([
+        getAllDoctors(),
+        getDepartments(),
+      ]);
+      const docsOk = docsRes.status === 'fulfilled';
+      const deptsOk = deptsRes.status === 'fulfilled';
+      setDoctors(docsOk && Array.isArray(docsRes.value) ? docsRes.value : []);
+      setDepartments(deptsOk && Array.isArray(deptsRes.value) ? deptsRes.value : []);
+      if (!docsOk && !deptsOk) {
+        setLoadError('Unable to load physicians and departments. Please retry.');
+      } else if (!docsOk) {
+        setLoadError('Unable to load physicians directory. Please retry.');
+      } else if (!deptsOk) {
+        setLoadError('Department filter options could not be loaded.');
       }
-    };
-    fetchData();
+    } catch (err) {
+      console.error("Failed to load doctor directory:", err);
+      setLoadError('Unable to load physicians directory. Please retry.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
 
   const filteredDoctors = doctors.filter((doc) => {
     const matchesDept = selectedDept === 'ALL' || String(doc.department_id) === String(selectedDept);
@@ -61,6 +74,7 @@ const DoctorsPage = () => {
           </div>
 
           <button
+            type="button"
             onClick={() => navigate('/appointments')}
             className="px-4 py-2 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center gap-1.5 self-start sm:self-center"
           >
@@ -68,6 +82,13 @@ const DoctorsPage = () => {
             <span>Manage Appointments</span>
           </button>
         </div>
+
+        {loadError && (
+          <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs font-bold text-rose-800">
+            <span className="flex items-center gap-2"><AlertTriangle size={16} /> {loadError}</span>
+            <button type="button" onClick={fetchData} className="underline shrink-0">Retry</button>
+          </div>
+        )}
 
         {/* Search & Filter Controls */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
@@ -77,6 +98,7 @@ const DoctorsPage = () => {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
               <input
                 type="text"
+                aria-label="Search physicians by name or specialty"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Search by physician name or specialty..."
@@ -87,6 +109,7 @@ const DoctorsPage = () => {
             {/* Department Filter Pills */}
             <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 custom-scrollbar">
               <button
+                type="button"
                 onClick={() => setSelectedDept('ALL')}
                 className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors shrink-0 ${selectedDept === 'ALL'
                     ? 'bg-slate-900 text-white'
@@ -97,6 +120,7 @@ const DoctorsPage = () => {
               </button>
               {departments.map((d) => (
                 <button
+                  type="button"
                   key={d.id}
                   onClick={() => setSelectedDept(String(d.id))}
                   className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors shrink-0 ${String(selectedDept) === String(d.id)
@@ -137,6 +161,7 @@ const DoctorsPage = () => {
               No doctors match your selected specialty or search query. Try choosing another department.
             </p>
             <button
+              type="button"
               onClick={() => { setSelectedDept('ALL'); setSearchTerm(''); }}
               className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
             >
@@ -185,6 +210,7 @@ const DoctorsPage = () => {
 
                   <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
                     <button
+                      type="button"
                       onClick={() => navigate('/appointments', { state: { doctorId: doc.id, departmentId: doc.department_id } })}
                       className="flex-1 py-2 bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1"
                     >
@@ -192,7 +218,12 @@ const DoctorsPage = () => {
                       <span>Book Consultation</span>
                     </button>
                     <button
-                      onClick={() => navigate(`/departments`)}
+                      type="button"
+                      onClick={() => {
+                        const matchedDept = departments.find((d) => String(d.id) === String(doc.department_id));
+                        const slug = matchedDept?.slug || matchedDept?.name?.toLowerCase().replace(/\s+/g, '-');
+                        navigate(slug ? `/departments/${slug}` : '/departments');
+                      }}
                       className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors"
                       title="View department details"
                     >

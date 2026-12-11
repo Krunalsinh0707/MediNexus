@@ -33,13 +33,16 @@ export default function InventoryWorkspace() {
   const [retryable, setRetryable] = useState(false);
   const [notice, setNotice] = useState('');
   const requestKey = useRef(crypto.randomUUID());
+  const locationIdRef = useRef('');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (overrideLocationId = null) => {
     setLoading(true); setError(''); setRetryable(false); setUnavailable(false);
     try {
       const access = await inventory.locations();
       const nextLocations = Array.isArray(access?.items) ? access.items : [];
-      const chosen = nextLocations.some(row => String(row.id) === String(locationId)) ? locationId : String(nextLocations[0]?.id || '');
+      const targetId = overrideLocationId ?? locationIdRef.current;
+      const chosen = nextLocations.some(row => String(row.id) === String(targetId)) ? String(targetId) : String(nextLocations[0]?.id || '');
+      locationIdRef.current = chosen;
       setLocations(nextLocations); setLocationId(chosen);
       if (!chosen) { setCatalog([]); setBatches([]); setReport(null); setHistory([]); setCounts([]); return; }
       const [items, stock, batches, movements, discrepancies] = await Promise.all([
@@ -60,7 +63,7 @@ export default function InventoryWorkspace() {
       setUnavailable(err?.response?.status === 503);
       setCatalog([]); setBatches([]); setSelected(null); setReport(null); setHistory([]); setCounts([]);
     } finally { setLoading(false); }
-  }, [locationId, search, category]);
+  }, [search, category]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -101,17 +104,17 @@ export default function InventoryWorkspace() {
     <header><h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900"><Package className="text-teal-600" />Hospital inventory</h1>
       <p className="text-sm text-slate-600">Recorded stock by assigned location. Pharmacy dispensing remains unavailable until its transaction link is validated.</p></header>
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-wrap items-end gap-3">
-      <label className="text-xs font-semibold">Storage location<select className={field} value={locationId} onChange={e => setLocationId(e.target.value)}>
+      <label className="text-xs font-semibold">Storage location<select className={field} value={locationId} onChange={e => { locationIdRef.current = e.target.value; setLocationId(e.target.value); load(e.target.value); }}>
         {!locations.length && <option value="">No assigned locations</option>}{locations.map(row => <option key={row.id} value={row.id}>{row.name} ({row.code})</option>)}</select></label>
       <label className="text-xs font-semibold">Search catalog<input className={field} value={search} onChange={e => setSearch(e.target.value)} placeholder="Code or name" /></label>
       <label className="text-xs font-semibold">Category<select className={field} value={category} onChange={e => setCategory(e.target.value)}><option value="">All</option><option value="MEDICATION">Medication</option><option value="SUPPLY">Supply</option></select></label>
-      <button type="button" onClick={load} disabled={busy || loading} className={button}><RefreshCw size={15} className="mr-2 inline" />Reload</button>
+      <button type="button" onClick={() => load()} disabled={busy || loading} className={button}><RefreshCw size={15} className="mr-2 inline" />Reload</button>
     </div>
-    {error && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mr-2 inline" />{error}{retryable && <button type="button" className="ml-2 font-bold underline" onClick={load}>Retry</button>}</div>}
+    {error && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><AlertTriangle size={16} className="mr-2 inline" />{error}{retryable && <button type="button" className="ml-2 font-bold underline" onClick={() => load()}>Retry</button>}</div>}
     {notice && <p role="status" className="rounded-xl border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900">{notice}</p>}
-    {loading ? <p className="text-sm text-slate-500">Loading inventory…</p> : unavailable ? <p className="text-sm text-slate-600">Inventory operations remain unavailable until their database schema is installed.</p> : !locationId ? <p className="text-sm text-slate-500">No authorized storage location is available.</p> : <>
-      <nav className="flex flex-wrap gap-2">{['stock', 'catalog', 'receipts', 'movements', 'counts'].map(value =>
-        <button type="button" key={value} onClick={() => setTab(value)} className={tab === value ? button : 'rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold'}>{value[0].toUpperCase() + value.slice(1)}</button>)}</nav>
+    {loading ? <p role="status" className="text-sm text-slate-500">Loading inventory…</p> : unavailable ? <p className="text-sm text-slate-600">Inventory operations remain unavailable until their database schema is installed.</p> : !locationId ? <p className="text-sm text-slate-500">No authorized storage location is available.</p> : <>
+      <nav aria-label="Inventory sections" className="flex flex-wrap gap-2">{['stock', 'catalog', 'receipts', 'movements', 'counts'].map(value =>
+        <button type="button" key={value} aria-pressed={tab === value} onClick={() => setTab(value)} className={tab === value ? button : 'rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold'}>{value[0].toUpperCase() + value.slice(1)}</button>)}</nav>
       {tab === 'stock' && <div className="grid gap-5 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="mb-3 font-bold">Availability by item</h2>
           {!report?.items?.length ? <p className="text-sm text-slate-500">No catalog items recorded.</p> : <div className="space-y-2">{report.items.map(row =>
@@ -148,11 +151,11 @@ export default function InventoryWorkspace() {
           {movement.movement_type === 'TRANSFER' && <label className="block text-xs font-semibold">Destination location<select required className={field} value={movement.destination_location_id} onChange={e => change(setMovement, 'destination_location_id', e.target.value)}><option value="">Select location</option>{locations.filter(row => String(row.id) !== String(locationId)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>}
           {movement.movement_type === 'RETURN' && <label className="block text-xs font-semibold">Original issue movement ID<input className={field} required min="1" type="number" value={movement.related_movement_id} onChange={e => change(setMovement, 'related_movement_id', e.target.value)} /></label>}
           {['RESERVE', 'RELEASE'].includes(movement.movement_type) && ['workflow_type', 'workflow_reference'].map(key => <label key={key} className="block text-xs font-semibold">{key.replaceAll('_', ' ')}<input className={field} required value={movement[key]} onChange={e => change(setMovement, key, e.target.value)} /></label>)}
-          <button className={button} disabled={busy || !canMove(selected, movement)}>Record movement</button></form>}</section>
+          <div className="flex flex-wrap items-center gap-2"><button type="submit" className={button} disabled={busy || !canMove(selected, movement)}>Record movement</button>{!canMove(selected, movement) && <span className="text-xs text-slate-500">Select an eligible batch and enter valid movement details.</span>}</div></form>}</section>
         <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="mb-3 font-bold">Recent movements</h2>{!history.length ? <p className="text-sm text-slate-500">No movements recorded.</p> : <ol className="space-y-2 text-sm">{history.map(row => <li key={row.id} className="rounded-lg border border-slate-100 p-2">#{row.id} · {row.movement_type} · batch #{row.batch_id} · {row.quantity} · {row.reference} · {row.occurred_at}<span className="block text-slate-500">{row.reason} · recorded by user #{row.actor_user_id}{row.related_movement_id ? ` · issue #${row.related_movement_id}` : ''}</span></li>)}</ol>}</section></div>}
       {tab === 'counts' && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="mb-3 font-bold">Physical stock count</h2>
         {!selected ? <p className="text-sm text-slate-500">Select a batch in Stock first.</p> : <form onSubmit={submitCount} className="space-y-3"><p className="text-sm">Batch #{selected.id} · recorded {selected.on_hand} {selected.unit}</p><label className="block text-xs font-semibold">Counted quantity<input className={field} required type="number" min="0" step=".001" value={counted} onChange={e => setCounted(e.target.value)} /></label><label className="block text-xs font-semibold">Reason<input className={field} required value={reason} onChange={e => setReason(e.target.value)} /></label><button className={button} disabled={busy}>Submit count</button></form>}</section>
-        <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="mb-3 font-bold">Discrepancy review</h2>{!counts.length ? <p className="text-sm text-slate-500">No counts recorded.</p> : counts.map(row => <div key={row.id} className="mb-2 rounded-xl border p-3 text-sm"><strong>#{row.id} · batch {row.batch_id} · {row.status}</strong><p>Counted {row.counted_quantity} · {row.reason}</p>{manager && row.status === 'OPEN' && <div className="mt-2 flex gap-2"><button type="button" disabled={busy || reason.trim().length < 3} className={button} onClick={() => decide(row, 'APPROVED')}>Approve</button><button type="button" disabled={busy || reason.trim().length < 3} className="rounded-xl border px-3 text-sm" onClick={() => decide(row, 'REJECTED')}>Reject</button></div>}</div>)}</section></div>}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="mb-3 font-bold">Discrepancy review</h2>{!counts.length ? <p className="text-sm text-slate-500">No counts recorded.</p> : counts.map(row => <div key={row.id} className="mb-2 rounded-xl border p-3 text-sm"><strong>#{row.id} · batch {row.batch_id} · {row.status}</strong><p>Counted {row.counted_quantity} · {row.reason}</p>{manager && row.status === 'OPEN' && <><div className="mt-2 flex gap-2"><button type="button" disabled={busy || reason.trim().length < 3} className={button} onClick={() => decide(row, 'APPROVED')}>Approve</button><button type="button" disabled={busy || reason.trim().length < 3} className="rounded-xl border px-3 text-sm disabled:opacity-50" onClick={() => decide(row, 'REJECTED')}>Reject</button></div>{reason.trim().length < 3 && <p className="mt-1 text-xs text-slate-500">Enter a review reason (min 3 characters) to approve or reject.</p>}</>}</div>)}</section></div>}
     </>}
   </div>;
 }

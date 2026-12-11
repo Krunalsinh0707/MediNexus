@@ -24,6 +24,8 @@ export default function ClinicalOrdersPanel({ encounter, doctorId }) {
   const [departmentError, setDepartmentError] = useState('');
   const [released, setReleased] = useState({});
   const [resultBusy, setResultBusy] = useState(null);
+  const [cancellingOrder, setCancellingOrder] = useState(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   const load = useCallback(async () => {
     if (!encounter?.id) return;
@@ -100,16 +102,19 @@ export default function ClinicalOrdersPanel({ encounter, doctorId }) {
     }, 'Clinical order draft created. Review and sign it before departmental work begins.');
   };
 
-  const transition = (order, status) => {
-    let reason = null;
-    if (status === 'CANCELLED') {
-      reason = window.prompt('Reason for cancelling this clinical order')?.trim();
-      if (!reason) return;
+  const transition = (order, status, explicitReason = null) => {
+    if (status === 'CANCELLED' && !explicitReason) {
+      setCancellingOrder(order);
+      setCancelReason('');
+      return;
     }
     run(
-      () => transitionClinicalOrder(order.id, { expected_version: order.version, status, reason }),
+      () => transitionClinicalOrder(order.id, { expected_version: order.version, status, reason: explicitReason }),
       `Order ${status.toLowerCase().replace('_', ' ')}.`,
-    );
+    ).then(() => {
+      setCancellingOrder(null);
+      setCancelReason('');
+    });
   };
 
   const viewReleased = async order => {
@@ -141,6 +146,7 @@ export default function ClinicalOrdersPanel({ encounter, doctorId }) {
         {order.order_code && <p>Code: {order.order_code}</p>}{order.clinical_indication && <p><strong>Indication:</strong> {order.clinical_indication}</p>}
         {order.cancellation_reason && <p className="text-amber-800"><strong>Cancelled:</strong> {order.cancellation_reason}</p>}
         <div className="flex flex-wrap gap-2">{(order.allowed_actions || []).map(action => <button key={action} type="button" disabled={busy} onClick={() => transition(order, action)} className={action === 'CANCELLED' ? 'rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-50' : button}>{orderActionLabel(action)}</button>)}</div>
+        {cancellingOrder?.id === order.id && <form onSubmit={e => { e.preventDefault(); if (cancelReason.trim()) transition(order, 'CANCELLED', cancelReason.trim()); }} className="rounded-xl border border-rose-200 bg-rose-50/40 p-3 space-y-2"><label className="block text-xs font-semibold text-rose-900">Reason for cancelling this clinical order<textarea required maxLength={4000} className={field} value={cancelReason} onChange={e => setCancelReason(e.target.value)} /></label><div className="flex gap-2"><button type="submit" disabled={busy || !cancelReason.trim()} className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Confirm cancellation</button><button type="button" className="rounded-xl border px-3 py-1.5 text-xs font-bold" onClick={() => { setCancellingOrder(null); setCancelReason(''); }}>Cancel</button></div></form>}
         {['LAB', 'IMAGING'].includes(order.order_type) && order.signed_at && order.status !== 'CANCELLED' && <div className="border-t border-slate-200 pt-2 space-y-2">
           <button type="button" disabled={resultBusy === order.id} onClick={() => viewReleased(order)} className="text-xs font-bold text-teal-700 disabled:opacity-50">{resultBusy === order.id ? 'Loading released results…' : released[order.id] ? 'Refresh released results' : 'View released results'}</button>
           {released[order.id]?.error && <p role="alert" className="text-xs text-amber-800">{released[order.id].error}</p>}

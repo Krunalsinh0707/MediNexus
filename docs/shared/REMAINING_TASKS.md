@@ -1,5 +1,7 @@
 # Remaining tasks
 
+QA-BATCH-05A (2026-12-09): **QA_BATCH_05A_UNIT_VERIFIED** on branch `feature/frontend-final-polish` (local commit candidate only; push pending owner review of commit hash and destination branch). Next: (1) owner approval and push of `feature/frontend-final-polish`; (2) coordinate merge/reconciliation with `feature/frontend-report-workflow` (`PatientDashboard.jsx` import line + shared docs) and `feature/frontend-research-ml` (`App.jsx`, `Sidebar.jsx`, `AdminPage.jsx` + shared docs); (3) live backend + browser E2E execution of the role-based smoke checklist in `FRONTEND_HANDOFF.md`; (4) BE-008/FE-008 durable direct appointment idempotency, research ML activation readiness, SEC-001 provenance, and admin credential rotation remain open.
+
 FE-ML-001 (2026-12-09): Frontend Research ML Workspace (`UNIT_VERIFIED` offline on `feature/frontend-research-ml`). Remaining: Codex backend implementation of `GET /ml/research/status`, `POST /ml/research/heart`, `POST /ml/research/diabetes`, SHA-256 + `scikit-learn==1.6.1` fail-closed loader, and verified `/admin/models` metadata reporting; then browser E2E verification once backend endpoints are active.
 
 ## QA-BATCH-03A — Medical report, OCR, and PDF frontend integration (`feature/frontend-report-workflow`)

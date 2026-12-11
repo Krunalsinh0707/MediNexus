@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
-// eslint-disable-next-line no-unused-vars
+import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity, Heart, Zap, AlertTriangle,
-  CheckCircle, Clock, RefreshCw, Eye, ShieldCheck, Info
+  CheckCircle, Clock, RefreshCw, Eye, ShieldCheck, Info, X, Download
 } from 'lucide-react';
 import {
   Chart as ChartJS, CategoryScale, LinearScale, PointElement,
@@ -17,9 +16,12 @@ import {
 
 import MetricCard from '../components/MetricCard';
 import { useDashboard } from '../hooks/useDashboard';
-import { useLayout } from '../App';
+import { useLayout } from '../context/LayoutContext';
 import ClinicalHeader from '../components/ClinicalHeader';
 import { deriveDashboardDisplay } from './clinicalDashboardViewModel';
+import { useDialogAccessibility } from '../components/appointments/modalFocusTrap';
+
+const MotionDiv = motion.div;
 
 ChartJS.register(
   CategoryScale, LinearScale, PointElement, LineElement,
@@ -30,6 +32,15 @@ const Dashboard = () => {
   const { vitals, healthScore, chartData, telemetry, riskData, insights, loading, error, partialError, lastUpdated, refetch } = useDashboard();
   const { toggleSidebar } = useLayout();
   const [timeRange, setTimeRange] = useState('Day');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [inspectedRecord, setInspectedRecord] = useState(null);
+  const recordDialogRef = useRef(null);
+
+  useDialogAccessibility({
+    isOpen: Boolean(inspectedRecord),
+    dialogRef: recordDialogRef,
+    onClose: () => setInspectedRecord(null),
+  });
 
   const display = deriveDashboardDisplay({
     vitals,
@@ -41,6 +52,44 @@ const Dashboard = () => {
     loading,
     error
   });
+
+  const windowedChartData = useMemo(() => {
+    if (!Array.isArray(chartData) || chartData.length === 0) return [];
+    const limit = timeRange === 'Day' ? 5 : timeRange === 'Week' ? 12 : chartData.length;
+    return chartData.slice(-limit);
+  }, [chartData, timeRange]);
+
+  const filteredTelemetry = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return telemetry;
+    return telemetry.filter((item) =>
+      String(item.scanType || '').toLowerCase().includes(q) ||
+      String(item.status || '').toLowerCase().includes(q) ||
+      String(item.timestamp || '').toLowerCase().includes(q)
+    );
+  }, [telemetry, searchQuery]);
+
+  const handleExportSummary = () => {
+    if (!filteredTelemetry.length) return;
+    const escapeCsv = (value) => {
+      const str = String(value ?? '');
+      const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const header = ['Test Type', 'Timestamp', 'Risk Level'].map(escapeCsv).join(',');
+    const rows = filteredTelemetry.map((row) =>
+      [row.scanType, row.timestamp, row.status].map(escapeCsv).join(',')
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `medinexus-telemetry-summary-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const secondsSinceUpdate = lastUpdated ? Math.max(0, Math.floor((new Date() - lastUpdated) / 1000)) : null;
 
@@ -73,28 +122,31 @@ const Dashboard = () => {
         <ClinicalHeader 
           title="AI Health Intelligence" 
           subtitle="Clinical Decision Support System" 
-          onMenuClick={toggleSidebar} 
+          onMenuClick={toggleSidebar}
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Filter records or jump to portal pages..."
         />
 
         {error && (
-          <div className="col-span-12 clinical-card border-l-4 border-l-rose-500 bg-rose-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div role="alert" className="col-span-12 clinical-card border-l-4 border-l-rose-500 bg-rose-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3 text-rose-700">
               <AlertTriangle size={18} className="shrink-0" />
               <span className="text-sm font-semibold">{error}</span>
             </div>
-            <button onClick={refetch} className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-rose-700 hover:underline self-start sm:self-center">
+            <button type="button" onClick={refetch} className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-rose-700 hover:underline self-start sm:self-center">
               <RefreshCw size={12} /> Retry
             </button>
           </div>
         )}
 
         {!error && partialError && (
-          <div className="col-span-12 clinical-card border-l-4 border-l-amber-500 bg-amber-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div role="status" className="col-span-12 clinical-card border-l-4 border-l-amber-500 bg-amber-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3 text-amber-800">
               <Info size={18} className="shrink-0" />
               <span className="text-sm font-medium">Some clinical history sources could not be loaded. Displayed values reflect only available records.</span>
             </div>
-            <button onClick={refetch} className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-800 hover:underline self-start sm:self-center">
+            <button type="button" onClick={refetch} className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-800 hover:underline self-start sm:self-center">
               <RefreshCw size={12} /> Refresh
             </button>
           </div>
@@ -152,15 +204,19 @@ const Dashboard = () => {
 
         {/* 3. MAIN ANALYTICS */}
         <div className="col-span-12 lg:col-span-8 clinical-card p-6">
-          <div className="flex justify-between items-center mb-8">
+          <div className="flex flex-wrap justify-between items-center gap-3 mb-8">
             <div>
               <h2 className="text-[20px] font-bold text-slate-800 tracking-tight">Vital Trends Chart</h2>
-              <p className="text-[12px] text-slate-400 font-bold uppercase tracking-wider mt-1">Multi-vector physiological monitoring</p>
+              <p className="text-[12px] text-slate-400 font-bold uppercase tracking-wider mt-1">
+                Multi-vector physiological monitoring · Showing {windowedChartData.length} recorded point{windowedChartData.length === 1 ? '' : 's'}
+              </p>
             </div>
-            <div className="flex bg-slate-100 p-1 rounded-lg">
+            <div className="flex bg-slate-100 p-1 rounded-lg" role="group" aria-label="Trend point window">
               {['Day', 'Week', 'Month'].map((t) => (
                 <button 
+                  type="button"
                   key={t} 
+                  aria-pressed={timeRange === t}
                   onClick={() => setTimeRange(t)}
                   className={`px-4 py-1.5 text-[11px] font-bold rounded-md transition-all ${timeRange === t ? 'bg-white text-[#0F9D8A] shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
                 >
@@ -170,18 +226,18 @@ const Dashboard = () => {
             </div>
           </div>
           <div className="h-[350px]">
-            {loading && chartData.length === 0 ? (
+            {loading && windowedChartData.length === 0 ? (
               <div className="h-full flex items-center justify-center text-sm font-semibold text-slate-400">
                 Loading recorded vital trends...
               </div>
-            ) : chartData.length === 0 ? (
+            ) : windowedChartData.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center px-6 bg-slate-50/70 rounded-xl border border-dashed border-slate-200">
                 <p className="text-sm font-bold text-slate-600">No vital trend data available</p>
                 <p className="text-xs text-slate-400 mt-1">Recorded glucose or blood pressure assessments are required to render a trend.</p>
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <AreaChart data={windowedChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                   <defs>
                     <linearGradient id="colPrimary" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#0F9D8A" stopOpacity={0.1}/>
@@ -266,7 +322,7 @@ const Dashboard = () => {
                     <div className="flex items-center gap-2 text-[11px] font-bold text-slate-400 uppercase">
                       <Clock size={14} /> Last Scan: {highRiskScans[0]?.timestamp || 'Timestamp unavailable'}
                     </div>
-                    <button onClick={refetch} className="text-[11px] font-black text-rose-600 uppercase hover:underline">Synchronize Records</button>
+                    <button type="button" onClick={refetch} className="text-[11px] font-black text-rose-600 uppercase hover:underline">Synchronize Records</button>
                   </div>
                 </div>
               </div>
@@ -289,7 +345,7 @@ const Dashboard = () => {
                     <div className="flex items-center gap-2 text-[11px] font-bold text-slate-400 uppercase">
                       <Clock size={14} /> Last Checked: {lastUpdated ? new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Unavailable'}
                     </div>
-                    <button onClick={refetch} className="text-[11px] font-black text-emerald-600 uppercase hover:underline">Synchronize Records</button>
+                    <button type="button" onClick={refetch} className="text-[11px] font-black text-emerald-600 uppercase hover:underline">Synchronize Records</button>
                   </div>
                 </div>
               </div>
@@ -316,7 +372,7 @@ const Dashboard = () => {
                       : 'No physiological assessments or vital readings are available yet.'}
                 </p>
                 <div className="flex gap-4">
-                  <button onClick={refetch} className="text-[11px] font-black text-[#0F9D8A] uppercase hover:underline">Synchronize Records</button>
+                  <button type="button" onClick={refetch} className="text-[11px] font-black text-[#0F9D8A] uppercase hover:underline">Synchronize Records</button>
                 </div>
               </div>
             </div>
@@ -325,15 +381,22 @@ const Dashboard = () => {
 
         {/* 5. AI INSIGHTS + TABLE */}
         <div className="col-span-12 lg:col-span-6 clinical-card p-6">
-          <div className="flex items-center justify-between mb-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-8">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 bg-teal-50 rounded-lg flex items-center justify-center text-[#0F9D8A]">
                 <Zap size={18} />
               </div>
               <h3 className="text-[18px] font-bold text-slate-800">Predictive AI Insights</h3>
             </div>
-            <button className="text-[11px] font-black text-[#0F9D8A] uppercase tracking-widest bg-teal-50 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition-all">
-              Generate Audit Report
+            <button
+              type="button"
+              onClick={handleExportSummary}
+              disabled={filteredTelemetry.length === 0}
+              title={filteredTelemetry.length === 0 ? 'No assessment records available to export' : 'Export visible telemetry summary as CSV'}
+              className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#0F9D8A] uppercase tracking-widest bg-teal-50 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Download size={13} />
+              Export Summary CSV
             </button>
           </div>
           {!display.insightsState.hasAnyInsight ? (
@@ -353,7 +416,7 @@ const Dashboard = () => {
                   </div>
                   <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                     {item.available && (
-                      <motion.div
+                      <MotionDiv
                         initial={{ width: 0 }}
                         animate={{ width: `${item.percent}%` }}
                         className={`h-full rounded-full ${item.percent > 70 ? 'bg-rose-500' : (item.percent > 40 ? 'bg-amber-500' : 'bg-[#0F9D8A]')}`}
@@ -369,7 +432,9 @@ const Dashboard = () => {
         <div className="col-span-12 lg:col-span-6 clinical-card overflow-hidden">
           <div className="px-6 py-5 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
             <h3 className="text-[18px] font-bold text-slate-800">Patient Records Table</h3>
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Live Feed: {telemetry.length}</span>
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+              Records: {filteredTelemetry.length}
+            </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left">
@@ -382,20 +447,29 @@ const Dashboard = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 bg-white">
-                {telemetry.length === 0 ? (
+                {filteredTelemetry.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="px-6 py-10 text-center text-xs font-semibold text-slate-400">
-                      {error ? 'Unable to load clinical assessment records.' : 'No clinical assessment records available.'}
+                      {error
+                        ? 'Unable to load clinical assessment records.'
+                        : searchQuery.trim()
+                        ? 'No clinical assessment records match your search.'
+                        : 'No clinical assessment records available.'}
                     </td>
                   </tr>
                 ) : (
-                  telemetry.slice(0, 5).map((t, i) => (
+                  filteredTelemetry.slice(0, 5).map((t, i) => (
                     <tr key={t.id || i} className="hover:bg-slate-50/50 transition-colors">
                       <td className="px-6 py-4 text-[13px] font-bold text-slate-700">{t.scanType}</td>
                       <td className="px-6 py-4 text-[11px] font-semibold text-slate-400">{t.timestamp}</td>
                       <td className="px-6 py-4"><StatusBadge status={t.status} /></td>
                       <td className="px-6 py-4 text-right">
-                        <button className="text-[11px] font-black text-[#0F9D8A] uppercase tracking-widest hover:underline flex items-center gap-1 ml-auto">
+                        <button
+                          type="button"
+                          onClick={() => setInspectedRecord(t)}
+                          aria-label={`View ${t.scanType} record`}
+                          className="text-[11px] font-black text-[#0F9D8A] uppercase tracking-widest hover:underline flex items-center gap-1 ml-auto"
+                        >
                           <Eye size={12} /> View
                         </button>
                       </td>
@@ -408,6 +482,53 @@ const Dashboard = () => {
         </div>
 
       </div>
+
+      {inspectedRecord && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setInspectedRecord(null)}
+        >
+          <div
+            ref={recordDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="telemetry-record-modal-title"
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest text-[#0F9D8A]">Assessment Summary</p>
+                <h2 id="telemetry-record-modal-title" className="text-lg font-bold text-slate-900 mt-0.5">
+                  {inspectedRecord.scanType}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close record details"
+                onClick={() => setInspectedRecord(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-2 text-xs text-slate-700">
+              <p><strong>Recorded at:</strong> {inspectedRecord.timestamp || 'Timestamp unavailable'}</p>
+              <p><strong>Risk level:</strong> {inspectedRecord.status || 'Unavailable'}</p>
+              {inspectedRecord.detail && <p><strong>Detail:</strong> {inspectedRecord.detail}</p>}
+            </div>
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setInspectedRecord(null)}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

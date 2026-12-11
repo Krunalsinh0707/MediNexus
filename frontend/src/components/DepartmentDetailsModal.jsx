@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -9,6 +9,10 @@ import {
 } from 'lucide-react';
 import HealthcareImage from './HealthcareImage';
 import { getDepartmentDetails } from '../services/hospitalService';
+import { useAuth } from '../context/AuthContext';
+import { useDialogAccessibility } from './appointments/modalFocusTrap';
+
+const MotionDiv = motion.div;
 
 // Department Image Assets
 import cardiologyImg from '../assets/healthcare/departments/cardiology.jpg';
@@ -61,17 +65,23 @@ const iconMap = {
 
 const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentData: initialData }) => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const role = (user?.role || '').toLowerCase();
+  const canUsePatientFlows = !role || role === 'patient' || role === 'user';
   const [details, setDetails] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const dialogRef = useRef(null);
+  const closeButtonRef = useRef(null);
 
-  useEffect(() => {
-    if (isOpen && (departmentSlug || initialData)) {
-      fetchData();
-    }
-  }, [isOpen, departmentSlug, initialData]);
+  useDialogAccessibility({
+    isOpen,
+    dialogRef,
+    initialFocusRef: closeButtonRef,
+    onClose,
+  });
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -81,7 +91,6 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
     } catch (err) {
       console.error('Failed to load department details:', err);
       if (initialData) {
-        // Graceful fallback using initial basic props if backend offline
         setDetails({
           id: initialData.id || 1,
           slug: initialData.slug || departmentSlug || 'cardiology',
@@ -92,19 +101,12 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
           description: initialData.desc || initialData.description || 'Comprehensive clinical monitoring and care.',
           detailed_overview: `${initialData.name || 'This department'} delivers specialized clinical evaluation, diagnostic review, and physician consultations.`,
           status: initialData.status || 'Available',
-          services: [
-            { name: `${initialData.name || 'Department'} Evaluation`, available: true, description: 'Standard clinical parameter check.' }
-          ],
-          supported_reports: ['Diagnostic Report', 'Clinical Vitals'],
-          supported_analysis: ['Medical parameters', 'Uploaded records'],
+          services: [],
+          supported_reports: [],
+          supported_analysis: [],
           doctors: [],
           ai_models: [],
-          workflow: [
-            { step: 1, title: 'Medical Report', desc: 'Patient uploads or enters report data.' },
-            { step: 2, title: 'OCR & Validation', desc: 'Parameters parsed and verified.' },
-            { step: 3, title: 'AI Pre-Analysis', desc: 'Department model runs risk analysis.' },
-            { step: 4, title: 'Doctor Review', desc: 'Physician reviews final findings.' }
-          ]
+          workflow: []
         });
       } else {
         setError('Unable to load department information. Please verify network connection.');
@@ -112,7 +114,13 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
     } finally {
       setLoading(false);
     }
-  };
+  }, [departmentSlug, initialData]);
+
+  useEffect(() => {
+    if (isOpen && (departmentSlug || initialData)) {
+      fetchData();
+    }
+  }, [isOpen, departmentSlug, initialData, fetchData]);
 
   if (!isOpen) return null;
 
@@ -155,12 +163,17 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto">
-        <motion.div
+      <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-y-auto" onClick={onClose}>
+        <MotionDiv
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="department-details-modal-title"
           initial={{ opacity: 0, scale: 0.96, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, y: 20 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
+          onClick={(e) => e.stopPropagation()}
           className="bg-[#FAFCFF] rounded-3xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200/80 my-auto"
         >
           {/* Header Bar */}
@@ -173,13 +186,15 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
                 <span className="text-[10px] font-black uppercase tracking-widest text-[#0F9D8A]">
                   MEDINEXUS DEPARTMENT
                 </span>
-                <h2 className="text-base font-extrabold tracking-tight text-white leading-none mt-0.5">
+                <h2 id="department-details-modal-title" className="text-base font-extrabold tracking-tight text-white leading-none mt-0.5">
                   {details?.name || initialData?.name || 'Department Details'}
                 </h2>
               </div>
             </div>
 
             <button
+              ref={closeButtonRef}
+              type="button"
               onClick={onClose}
               className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-xl transition-colors"
               aria-label="Close modal"
@@ -258,14 +273,17 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
                       <p className="text-xs text-slate-600 leading-relaxed">{details?.description}</p>
                     </div>
 
-                    <div className="pt-4 border-t border-slate-100 flex flex-col gap-2">
-                      <button
-                        onClick={() => handleBookAppointment()}
-                        className="w-full py-3 bg-[#0F9D8A] hover:bg-teal-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2"
-                      >
-                        <Calendar size={16} /> Book Department Appointment
-                      </button>
-                    </div>
+                    {canUsePatientFlows && (
+                      <div className="pt-4 border-t border-slate-100 flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleBookAppointment()}
+                          className="w-full py-3 bg-[#0F9D8A] hover:bg-teal-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center justify-center gap-2"
+                        >
+                          <Calendar size={16} /> Book Department Appointment
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -333,12 +351,15 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
                         <h4 className="text-sm font-extrabold text-slate-900">No doctors are currently listed for this department.</h4>
                         <p className="text-xs text-slate-500 mt-1">You can submit a department consultation request or book general medicine consultation.</p>
                       </div>
-                      <button
-                        onClick={() => handleBookAppointment()}
-                        className="px-5 py-2.5 bg-[#0F9D8A] hover:bg-teal-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-md"
-                      >
-                        [ Request Department Consultation ]
-                      </button>
+                      {canUsePatientFlows && (
+                        <button
+                          type="button"
+                          onClick={() => handleBookAppointment()}
+                          className="px-5 py-2.5 bg-[#0F9D8A] hover:bg-teal-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-md"
+                        >
+                          Request Department Consultation
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -360,12 +381,15 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
                             <span className="text-[10px] text-slate-500 font-semibold">
                               📅 {doc.availability?.days || 'Mon - Fri'}
                             </span>
-                            <button
-                              onClick={() => handleBookAppointment(doc.id)}
-                              className="px-3.5 py-1.5 bg-slate-900 hover:bg-[#0F9D8A] text-white text-[11px] font-bold rounded-lg transition-colors flex items-center gap-1"
-                            >
-                              Book Appointment <ArrowRight size={12} />
-                            </button>
+                            {canUsePatientFlows && (
+                              <button
+                                type="button"
+                                onClick={() => handleBookAppointment(doc.id)}
+                                className="px-3.5 py-1.5 bg-slate-900 hover:bg-[#0F9D8A] text-white text-[11px] font-bold rounded-lg transition-colors flex items-center gap-1"
+                              >
+                                Book Appointment <ArrowRight size={12} />
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -410,13 +434,16 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
                               <span>Version: {model.version}</span>
                               <span>Algorithm: {model.algorithm}</span>
                             </div>
-                            <button
-                              onClick={handleEnterManually}
-                              className="w-full py-2 bg-[#0F9D8A] hover:bg-teal-600 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5"
-                            >
-                              <span>[ View Model Schema ]</span>
-                              <ArrowRight size={12} />
-                            </button>
+                            {canUsePatientFlows && (
+                              <button
+                                type="button"
+                                onClick={handleEnterManually}
+                                className="w-full py-2 bg-[#0F9D8A] hover:bg-teal-600 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                              >
+                                <span>View Model Schema</span>
+                                <ArrowRight size={12} />
+                              </button>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -491,40 +518,44 @@ const DepartmentDetailsModal = ({ isOpen, onClose, departmentSlug, departmentDat
                 </div>
 
                 {/* ── 8. "I HAVE MY OWN REPORT" & CTAs ── */}
-                <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 rounded-3xl p-6 md:p-8 text-white space-y-6 shadow-xl border border-teal-900/30">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                      <span className="text-[9px] font-black uppercase tracking-widest text-teal-300 bg-teal-500/20 px-2.5 py-0.5 rounded border border-teal-500/30">
-                        DIRECT PATIENT ACTION
-                      </span>
-                      <h3 className="text-xl font-extrabold text-white tracking-tight mt-1">
-                        HAVE A {details?.name?.toUpperCase()} REPORT?
-                      </h3>
-                      <p className="text-xs text-slate-300 mt-1">
-                        Select an option below to proceed with {details?.name} pre-analysis without re-selecting department.
-                      </p>
-                    </div>
+                {canUsePatientFlows && (
+                  <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 rounded-3xl p-6 md:p-8 text-white space-y-6 shadow-xl border border-teal-900/30">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div>
+                        <span className="text-[9px] font-black uppercase tracking-widest text-teal-300 bg-teal-500/20 px-2.5 py-0.5 rounded border border-teal-500/30">
+                          DIRECT PATIENT ACTION
+                        </span>
+                        <h3 className="text-xl font-extrabold text-white tracking-tight mt-1">
+                          HAVE A {details?.name?.toUpperCase()} REPORT?
+                        </h3>
+                        <p className="text-xs text-slate-300 mt-1">
+                          Select an option below to proceed with {details?.name} pre-analysis without re-selecting department.
+                        </p>
+                      </div>
 
-                    <div className="flex flex-wrap gap-3">
-                      <button
-                        onClick={handleUploadReport}
-                        className="px-5 py-3 bg-[#0F9D8A] hover:bg-teal-600 text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center gap-2"
-                      >
-                        <Upload size={16} /> [ Upload Report ]
-                      </button>
-                      <button
-                        onClick={handleEnterManually}
-                        className="px-5 py-3 bg-white text-slate-900 hover:bg-slate-100 font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center gap-2"
-                      >
-                        <FileSpreadsheet size={16} /> [ Enter Manually ]
-                      </button>
+                      <div className="flex flex-wrap gap-3">
+                        <button
+                          type="button"
+                          onClick={handleUploadReport}
+                          className="px-5 py-3 bg-[#0F9D8A] hover:bg-teal-600 text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center gap-2"
+                        >
+                          <Upload size={16} /> Upload Report
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleEnterManually}
+                          className="px-5 py-3 bg-white text-slate-900 hover:bg-slate-100 font-black text-xs uppercase tracking-wider rounded-xl transition-all shadow-md flex items-center gap-2"
+                        >
+                          <FileSpreadsheet size={16} /> Enter Manually
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </>
             )}
           </div>
-        </motion.div>
+        </MotionDiv>
       </div>
     </AnimatePresence>
   );

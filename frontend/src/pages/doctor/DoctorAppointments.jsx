@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Calendar, Clock, User, CheckCircle2, XCircle, AlertCircle,
+  Calendar, Clock, FileText, CheckCircle2, XCircle, AlertCircle,
   Search, Check, X
 } from 'lucide-react';
 import { getDoctorAppointments, updateAppointmentStatus } from '../../services/hospitalService';
 import { clinicalWriteError } from '../clinicalWriteErrors';
+import { useDialogAccessibility } from '../../components/appointments/modalFocusTrap';
 
 const STATUS_TABS = [
   { id: 'ALL', label: 'All Consultations' },
@@ -29,22 +30,22 @@ const DoctorAppointments = () => {
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [selectedAppointment, setSelectedAppointment] = useState(null);
   const [rejectNotes, setRejectNotes] = useState('');
+  const rejectDialogRef = useRef(null);
+  const rejectNotesRef = useRef(null);
+
+  useDialogAccessibility({
+    isOpen: rejectModalOpen && Boolean(selectedAppointment),
+    dialogRef: rejectDialogRef,
+    initialFocusRef: rejectNotesRef,
+    onClose: () => {
+      setRejectModalOpen(false);
+      setSelectedAppointment(null);
+    },
+  });
 
   useEffect(() => {
     fetchAppointments();
   }, []);
-
-  useEffect(() => {
-    if (!rejectModalOpen) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        setRejectModalOpen(false);
-        setSelectedAppointment(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [rejectModalOpen]);
 
   const fetchAppointments = async () => {
     setLoading(true);
@@ -135,6 +136,7 @@ const DoctorAppointments = () => {
             ← Back to Overview
           </Link>
           <button
+            type="button"
             onClick={fetchAppointments}
             disabled={loading}
             className="px-4 py-2 bg-[#0F9D8A] hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-colors shadow-sm disabled:opacity-50"
@@ -184,6 +186,7 @@ const DoctorAppointments = () => {
             const isSelected = activeTab === tab.id;
             return (
               <button
+                type="button"
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 ${
@@ -327,6 +330,7 @@ const DoctorAppointments = () => {
                   {isRequested && (
                     <>
                       <button
+                        type="button"
                         onClick={() => handleStatusChange(app.id, 'CONFIRMED')}
                         disabled={actionLoading === app.id}
                         className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F9D8A] hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition-colors shadow-xs disabled:opacity-50"
@@ -336,6 +340,7 @@ const DoctorAppointments = () => {
                       </button>
 
                       <button
+                        type="button"
                         onClick={() => openRejectModal(app)}
                         disabled={actionLoading === app.id}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-colors disabled:opacity-50"
@@ -369,6 +374,7 @@ const DoctorAppointments = () => {
           onClick={() => { setRejectModalOpen(false); setSelectedAppointment(null); }}
         >
           <div
+            ref={rejectDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="doc-app-reject-title"
@@ -404,6 +410,7 @@ const DoctorAppointments = () => {
                 Clinical Reason / Patient Advice <span className="text-rose-500">*</span>
               </label>
               <textarea
+                ref={rejectNotesRef}
                 id="doc-app-reject-notes"
                 rows="3"
                 value={rejectNotes}
