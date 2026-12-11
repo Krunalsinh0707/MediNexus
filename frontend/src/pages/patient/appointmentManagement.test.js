@@ -1940,7 +1940,8 @@ test('FE-008 handles delayed 202 / Retry-After, bounded polling (5 max), 503 una
   assert.equal(histUnavailable.substate, APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE);
   assert.equal(histUnavailable.canCheckViaGet, true);
 
-  // Storage failure sets explicit storageAvailable=false & warning without crashing
+  // Storage write failure blocks supposedly durable keyed mutation BEFORE sending POST
+  let blockedStoragePostCalls = 0;
   const failStorage = {
     getItem: () => null,
     setItem: () => {
@@ -1949,16 +1950,28 @@ test('FE-008 handles delayed 202 / Retry-After, bounded polling (5 max), 503 una
     removeItem: () => {},
   };
   const noStorageStore = createAppointmentManagementStore({
-    service: svc,
+    service: createHospitalService(
+      {
+        get: async () => ({ data: [sampleAppointment({ id: 18 })] }),
+        post: async () => {
+          blockedStoragePostCalls += 1;
+          return { data: {} };
+        },
+      },
+      ENABLED_CAPS
+    ),
     capabilities: ENABLED_CAPS,
     storage: failStorage,
     cryptoProvider: createSequenceCrypto([KEY_1]),
   });
   noStorageStore.setAccountScope('22');
   await noStorageStore.loadAppointments();
-  await noStorageStore.submitCancel(18);
+  const storageBlocked = await noStorageStore.submitCancel(18);
+  assert.equal(storageBlocked.blocked, true);
+  assert.equal(storageBlocked.reason, 'STORAGE_UNAVAILABLE');
+  assert.equal(blockedStoragePostCalls, 0);
   assert.equal(noStorageStore.getState().storageAvailable, false);
-  assert.match(noStorageStore.getState().storageWarning, /will not|cannot survive a page refresh/i);
+  assert.match(noStorageStore.getState().storageWarning, /not submitted|cannot be saved/i);
 
   // 20-entry capacity blocks 21st keyed mutation without silent eviction
   const fullStorage = createMemoryStorage();
@@ -1999,4 +2012,141 @@ test('FE-008 handles delayed 202 / Retry-After, bounded polling (5 max), 503 una
   assert.equal(blocked21.reason, 'PENDING_CAPACITY_REACHED');
   assert.equal(Object.keys(fullStore.getState().operationsByAppointmentId).length, 20);
   assert.equal(parseRetryAfterSeconds({ 'retry-after': '120' }), 60);
+});
+
+test('FE-008 GET 400/403 lookup failures stay UNKNOWN_OUTCOME, preserve metadata, keep locked, and distinguish lookup vs mutation failure', async () => {
+  for (const [status, code, expectedSubstate] of [
+    [400, 'INVALID_IDEMPOTENCY_KEY', APPOINTMENT_UNKNOWN_SUBSTATES.CONTRACT_BLOCKED],
+    [403, 'PATIENT_REQUIRED', APPOINTMENT_UNKNOWN_SUBSTATES.LOOKUP_DENIED],
+  ]) {
+    const storage = createMemoryStorage();
+    const store = createAppointmentManagementStore({
+      service: createHospitalService(
+        {
+          get: async (url) => {
+            if (url === '/appointments/my') {
+              return { data: [sampleAppointment({ id: 18 })] };
+            }
+            if (url.startsWith('/appointments/operations/')) {
+              const err = new Error('Lookup error');
+              err.response = {
+                status,
+                headers: { 'cache-control': 'no-store' },
+                data: { detail: { code, message: 'Lookup rejected' } },
+              };
+              throw err;
+            }
+            throw new Error(`Unexpected GET ${url}`);
+          },
+          post: async () => {
+            throw new Error('Network interrupted');
+          },
+        },
+        ENABLED_CAPS
+      ),
+      capabilities: ENABLED_CAPS,
+      storage,
+      cryptoProvider: createSequenceCrypto([KEY_1]),
+      nowFn: () => 1_700_000_000_000,
+    });
+
+    store.setAccountScope('22');
+    await store.loadAppointments();
+    await store.submitCancel(18);
+
+    const checkRes = await store.checkAppointmentOperationStatus(18);
+    assert.equal(checkRes.operation.state, APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME);
+    assert.notEqual(checkRes.operation.state, APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION);
+    assert.equal(checkRes.operation.substate, expectedSubstate);
+    assert.match(checkRes.operation.message, /lookup/i);
+    assert.match(checkRes.operation.message, /does not prove whether your original appointment update succeeded or failed/i);
+
+    // Metadata preserved and mutations remain blocked; cannot dismiss automatically or manually
+    assert.ok(storage.getItem(APPOINTMENT_OPERATION_STORAGE_KEY));
+    assert.equal(store.openCancelDialog(18).blocked, true);
+    assert.equal(store.openRescheduleDialog(18).blocked, true);
+    assert.equal(store.dismissAppointmentOperation(18).blocked, true);
+  }
+});
+
+test('FE-008 confirmed successful operation remains recoverable across refresh when authoritative list refresh fails', async () => {
+  const storage = createMemoryStorage();
+  let listFail = false;
+  let committed = false;
+
+  const makeSvc = () =>
+    createHospitalService(
+      {
+        get: async (url) => {
+          if (url === '/appointments/my') {
+            if (listFail) throw new Error('503 List refresh failed');
+            return {
+              data: [
+                sampleAppointment({
+                  id: 18,
+                  status: committed ? 'CANCELLED' : 'REQUESTED',
+                  can_cancel: !committed,
+                  can_reschedule: !committed,
+                  eligibility_reason: committed ? 'INVALID_STATE' : null,
+                }),
+              ],
+            };
+          }
+          throw new Error(`Unexpected GET ${url}`);
+        },
+        post: async () => {
+          committed = true;
+          return {
+            status: 200,
+            headers: { 'idempotency-replayed': 'false', 'cache-control': 'no-store' },
+            data: {
+              id: 18,
+              doctor_id: 7,
+              appointment_date: '2099-12-01 10:30',
+              time_slot: '10:30 AM',
+              status: 'CANCELLED',
+            },
+          };
+        },
+      },
+      ENABLED_CAPS
+    );
+
+  // Initial load succeeds, then list refresh fails right after fresh 200 POST commit
+  const store1 = createAppointmentManagementStore({
+    service: makeSvc(),
+    capabilities: ENABLED_CAPS,
+    storage,
+    cryptoProvider: createSequenceCrypto([KEY_1]),
+    nowFn: () => 1_700_000_000_000,
+  });
+  store1.setAccountScope('22');
+  await store1.loadAppointments();
+
+  listFail = true;
+  const commitWithRefreshFail = await store1.submitCancel(18);
+  assert.equal(commitWithRefreshFail.refreshFailed, true);
+  assert.equal(commitWithRefreshFail.operation.needsAuthoritativeRefresh, true);
+  // Persisted as refresh_required across browser refresh
+  assert.ok(storage.getItem(APPOINTMENT_OPERATION_STORAGE_KEY));
+  assert.match(storage.getItem(APPOINTMENT_OPERATION_STORAGE_KEY), /refresh_required/);
+  assert.equal(store1.dismissAppointmentOperation(18).blocked, true);
+
+  // Simulate browser refresh while list refresh had failed
+  const store2 = createAppointmentManagementStore({
+    service: makeSvc(),
+    capabilities: ENABLED_CAPS,
+    storage,
+    nowFn: () => 1_700_000_005_000,
+  });
+  store2.setAccountScope('22');
+  const restored = store2.getState().operationsByAppointmentId[18];
+  assert.equal(restored.state, APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS);
+  assert.equal(restored.needsAuthoritativeRefresh, true);
+
+  // List recovers -> verifying current status clears pending storage cleanly
+  listFail = false;
+  const verified = await store2.checkAppointmentOperationStatus(18);
+  assert.equal(verified.operation.needsAuthoritativeRefresh, false);
+  assert.equal(storage.getItem(APPOINTMENT_OPERATION_STORAGE_KEY), null);
 });

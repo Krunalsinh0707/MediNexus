@@ -30,6 +30,7 @@ export const PERSISTABLE_APPOINTMENT_OPERATION_STATUSES = Object.freeze({
   WAITING_COMPLETION: 'waiting_completion',
   RECONCILING: 'reconciling',
   RECOVERY_UNAVAILABLE: 'recovery_unavailable',
+  REFRESH_REQUIRED: 'refresh_required',
   CONTRACT_BLOCKED: 'contract_blocked',
 });
 

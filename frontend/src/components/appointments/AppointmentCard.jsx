@@ -59,8 +59,12 @@ function getRecoveryHeading(recoveryOperation) {
       return 'No committed result observed yet';
     case APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE:
       return 'Operation recovery unavailable';
+    case APPOINTMENT_UNKNOWN_SUBSTATES.LOOKUP_DENIED:
+      return 'Operation status lookup denied';
     case APPOINTMENT_UNKNOWN_SUBSTATES.CONTRACT_BLOCKED:
-      return 'Operation key conflict';
+      return recoveryOperation.code === 'IDEMPOTENCY_KEY_REUSED'
+        ? 'Operation key conflict'
+        : 'Operation status lookup failed';
     case APPOINTMENT_UNKNOWN_SUBSTATES.AUTH_ERROR:
       return 'Session expired during appointment update';
     default:
@@ -166,7 +170,6 @@ const AppointmentCard = ({
         recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION ||
         (recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME &&
           (recoveryOperation.noCommittedResultObserved === true ||
-            recoveryOperation.substate === APPOINTMENT_UNKNOWN_SUBSTATES.CONTRACT_BLOCKED ||
             (recoveryOperation.substate ===
               APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE &&
               recoveryOperation.canCheckViaGet === false &&

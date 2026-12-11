@@ -37,7 +37,7 @@ import { generateIdempotencyKey } from '../../utils/idempotencyKey.js';
 import { clinicalWriteError } from '../clinicalWriteErrors.js';
 
 const STORAGE_UNAVAILABLE_WARNING =
-  'Browser storage is unavailable, so recovery tracking cannot survive a page refresh. Keep this tab open until completion.';
+  'Browser storage is unavailable, so durable operation recovery cannot be saved. Your appointment change was not submitted.';
 
 function buildCapacityExceededMessage() {
   return `You already have ${MAX_PENDING_APPOINTMENT_OPERATIONS} pending or unresolved appointment updates. Check status and resolve or dismiss an existing update before starting another change.`;
@@ -57,10 +57,11 @@ function toPersistableStatus(operation) {
     return PERSISTABLE_APPOINTMENT_OPERATION_STATUSES.RECONCILING;
   }
   if (
-    operation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS &&
+    (operation.state === APPOINTMENT_RECOVERY_STATES.CONFIRMED_SUCCESS ||
+      operation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS) &&
     operation.needsAuthoritativeRefresh
   ) {
-    return PERSISTABLE_APPOINTMENT_OPERATION_STATUSES.RECOVERY_UNAVAILABLE;
+    return PERSISTABLE_APPOINTMENT_OPERATION_STATUSES.REFRESH_REQUIRED;
   }
   if (operation.state !== APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME) {
     return null;
@@ -105,6 +106,43 @@ function buildPersistableMap(operationsByAppointmentId, accountScopeId) {
 function normalizeRestoredOperation(stored, now = Date.now()) {
   if (!stored) return null;
   const isAged = isAppointmentOperationMetadataAged(stored, now);
+  if (stored.status === PERSISTABLE_APPOINTMENT_OPERATION_STATUSES.REFRESH_REQUIRED) {
+    return {
+      key: stored.key,
+      operationType: stored.operationType,
+      action:
+        stored.operationType === APPOINTMENT_OPERATION_TYPES.CANCEL
+          ? APPOINTMENT_MUTATION_ACTIONS.CANCEL
+          : APPOINTMENT_MUTATION_ACTIONS.RESCHEDULE,
+      appointmentId: stored.appointmentId,
+      accountScopeId: stored.accountScopeId,
+      state: APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS,
+      substate: null,
+      originalPayload: null,
+      historicalSnapshot: null,
+      createdAt: stored.createdAt,
+      retryAfterSeconds: null,
+      nextCheckAt: null,
+      reconciliationAttempts: 0,
+      autoReconciliationAttempts: 0,
+      maxAutoReconciliationAttempts: MAX_AUTO_RECONCILIATION_ATTEMPTS,
+      replayed: true,
+      errorCode: null,
+      message:
+        'Your appointment update succeeded on the server, but current appointment eligibility has not been verified yet. Verify current status before making further changes.',
+      noCommittedResultObserved: false,
+      hasAttemptedWrite: true,
+      preserveMetadataOnAuthError: true,
+      canCheckViaGet: true,
+      canRetryOriginal: false,
+      needsAuthoritativeRefresh: true,
+      isAged,
+      restoredFromStorage: true,
+      storagePersisted: true,
+      applied: true,
+    };
+  }
+
   let substate = APPOINTMENT_UNKNOWN_SUBSTATES.NETWORK_OR_SERVER;
   let message =
     'Your previous appointment request may have completed before the page reloaded. Check operation status before submitting another change.';
@@ -802,7 +840,24 @@ export function createAppointmentManagementStore({
       return { blocked: true, reason: 'PENDING_CAPACITY_REACHED' };
     }
 
-    const storageUnavailable = persistAttempt.reason === 'STORAGE_UNAVAILABLE';
+    if (persistAttempt.reason === 'STORAGE_UNAVAILABLE') {
+      setState((prev) => ({
+        ...prev,
+        storageAvailable: false,
+        storageWarning: STORAGE_UNAVAILABLE_WARNING,
+        cancelModalError:
+          operation.action === APPOINTMENT_MUTATION_ACTIONS.CANCEL
+            ? STORAGE_UNAVAILABLE_WARNING
+            : prev.cancelModalError,
+        rescheduleModalError:
+          operation.action === APPOINTMENT_MUTATION_ACTIONS.RESCHEDULE
+            ? STORAGE_UNAVAILABLE_WARNING
+            : prev.rescheduleModalError,
+        noticeBanner: { type: 'error', message: STORAGE_UNAVAILABLE_WARNING },
+      }));
+      return { blocked: true, reason: 'STORAGE_UNAVAILABLE' };
+    }
+
     const trackedSubmittingOp = {
       ...submittingOp,
       storagePersisted: persistAttempt.ok,
@@ -821,8 +876,8 @@ export function createAppointmentManagementStore({
         ...prev.operationsByAppointmentId,
         [appointmentId]: trackedSubmittingOp,
       },
-      storageAvailable: storageUnavailable ? false : prev.storageAvailable,
-      storageWarning: storageUnavailable ? STORAGE_UNAVAILABLE_WARNING : prev.storageWarning,
+      storageAvailable: prev.storageAvailable,
+      storageWarning: prev.storageWarning,
       cancelModalError: null,
       rescheduleModalError: null,
       noticeBanner: null,
@@ -925,13 +980,14 @@ export function createAppointmentManagementStore({
         return { ...finalized, outcome: classified };
       }
 
-      // Fresh non-replayed commit: apply authoritative row fail-closed and refresh eligibility.
-      const committedOp = {
+      // Fresh non-replayed commit: apply authoritative row fail-closed and require list refresh.
+      const pendingRefreshOp = {
         ...trackedSubmittingOp,
         state: APPOINTMENT_RECOVERY_STATES.CONFIRMED_SUCCESS,
         replayed: classified.replayed,
-        message: classified.message,
-        needsAuthoritativeRefresh: false,
+        historicalSnapshot: classified.authoritativeAppointment,
+        message: `${classified.message} Verifying current appointment status...`,
+        needsAuthoritativeRefresh: true,
         applied: true,
       };
       setState((prev) => ({
@@ -942,9 +998,42 @@ export function createAppointmentManagementStore({
         ),
         noticeBanner: { type: 'success', message: classified.message },
       }));
-      updateOperationState(appointmentId, null);
-      await loadAppointments();
-      return { operation: committedOp, outcome: classified, data: result.data };
+      updateOperationState(appointmentId, pendingRefreshOp);
+
+      const refreshResult = await loadAppointments();
+      if (state.sessionEpoch !== epochAtStart || state.accountScopeId !== accountAtStart) {
+        return { stale: true };
+      }
+      if (refreshResult.error) {
+        const refreshBlockedOp = {
+          ...pendingRefreshOp,
+          message: `${classified.message} Current appointment eligibility could not be verified. Verify current status before making further changes.`,
+        };
+        updateOperationState(appointmentId, refreshBlockedOp);
+        setState((prev) => ({
+          ...prev,
+          noticeBanner: { type: 'warning', message: refreshBlockedOp.message },
+        }));
+        return {
+          operation: refreshBlockedOp,
+          outcome: classified,
+          data: result.data,
+          refreshFailed: true,
+        };
+      }
+
+      if (!refreshResult.stale) {
+        updateOperationState(appointmentId, null);
+      }
+      return {
+        operation: {
+          ...pendingRefreshOp,
+          needsAuthoritativeRefresh: false,
+          message: classified.message,
+        },
+        outcome: classified,
+        data: result.data,
+      };
     }
 
     if (classified.state === APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME) {
@@ -1975,7 +2064,8 @@ export function createAppointmentManagementStore({
       return { blocked: true, reason: 'IN_PROGRESS' };
     }
     if (
-      op.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS &&
+      (op.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS ||
+        op.state === APPOINTMENT_RECOVERY_STATES.CONFIRMED_SUCCESS) &&
       op.needsAuthoritativeRefresh
     ) {
       return { blocked: true, reason: 'REFRESH_REQUIRED' };
@@ -1983,7 +2073,6 @@ export function createAppointmentManagementStore({
     if (op.state === APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME) {
       const allowedManualAck =
         op.noCommittedResultObserved === true ||
-        op.substate === APPOINTMENT_UNKNOWN_SUBSTATES.CONTRACT_BLOCKED ||
         (op.substate === APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE &&
           op.canCheckViaGet === false &&
           !op.needsAuthoritativeRefresh);

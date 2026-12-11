@@ -38,6 +38,7 @@ export const APPOINTMENT_UNKNOWN_SUBSTATES = Object.freeze({
   NO_COMMITTED_RESULT: 'no_committed_result',
   RECOVERY_UNAVAILABLE: 'recovery_unavailable',
   CONTRACT_BLOCKED: 'contract_blocked',
+  LOOKUP_DENIED: 'lookup_denied',
   AUTH_ERROR: 'auth_error',
   REFRESH_REQUIRED: 'refresh_required',
 });
@@ -1047,12 +1048,12 @@ export function classifyKeyedAppointmentReconcileOutcome({
 
   if (parsed.status === 403) {
     return {
-      state: APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION,
-      substate: null,
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.LOOKUP_DENIED,
       code: parsed.code || 'PATIENT_REQUIRED',
       retryAfterSeconds: null,
       message:
-        parsed.message || 'You are not authorized to access this appointment operation.',
+        'Status lookup was denied for the current account or role. This lookup failure does not prove whether your original appointment update succeeded or failed; verify your account and refresh appointments.',
       canCheckViaGet: false,
       historicalAppointment: null,
       noCommittedResultObserved: false,
@@ -1112,15 +1113,16 @@ export function classifyKeyedAppointmentReconcileOutcome({
 
   if (parsed.status === 400 || parsed.isLocalContractError) {
     return {
-      state: APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION,
-      substate: null,
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.CONTRACT_BLOCKED,
       code: parsed.code || 'HTTP_400',
       retryAfterSeconds: null,
-      message: parsed.message || 'Unable to look up this appointment operation.',
+      message:
+        'Status lookup was rejected as invalid. This lookup failure does not prove whether your original appointment update succeeded or failed; refresh appointments to check current status.',
       canCheckViaGet: false,
       historicalAppointment: null,
       noCommittedResultObserved: false,
-      refreshAppointments: false,
+      refreshAppointments: true,
     };
   }
 
