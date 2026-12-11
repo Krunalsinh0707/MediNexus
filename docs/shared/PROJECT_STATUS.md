@@ -1,5 +1,9 @@
 # Project status dashboard
 
+## BE-008-NATIVE — BE_008_PERSISTED_VERIFIED (2026-12-11)
+
+Authorized disposable migration and nine native PostgreSQL cases completed successfully, followed by independent admin/owner/test-role complete catalog, privileges, guards, identity and zero-row proof. Verified disposable baseline is f0a1b2c3d4e5, 105 tables/1095 columns, zero rows/prepared transactions. Scoped cleanup passed; disposable restored initially stopped with upgraded schema retained. No application DB access/mutation, frontend activation or ML activation. Remaining: three FE-008 corrections and combined browser/deployed integration. See TEST_RESULTS, [native record](../../backend/docs/be008_appointment_reliability.md) and [frontend handoff](../../backend/docs/be008_frontend_corrections.md). No release/clinical-readiness claim.
+
 ## BE-008 — backend implementation verified; native pending (2026-12-11)
 
 Dedicated appointment mutation idempotency/reconciliation, migration f0a1b2c3d4e5, versioned HMAC configuration, transaction safety, guarded migration procedure and native tests are implemented. Focused offline:135 passed, nine native skipped, nine existing Pydantic warnings; source compilation/diff/upload guard pass. No database connection/migration/service action was performed. Existing installed 104/1081/d3 baseline is historical, not freshly observed. Next requires consolidated guarded disposable migration + native verification approval, then published FE-008 rejection/retry/refresh safety follow-ups and combined integration proof. FE-008 activation remains disabled; report/ML/clinical safety restrictions remain. [Handoff](../../backend/docs/be008_appointment_reliability.md).

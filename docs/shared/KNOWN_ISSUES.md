@@ -1,5 +1,9 @@
 # Known issues and verification gaps
 
+## BE-008-NATIVE current boundary (2026-12-11)
+
+Backend native/migration/cleanup work is completed for the approved disposable scope (nine cases passed; independent three-role new schema/zero-row proof). The three frontend c3dff5c source-inspected activation gaps remain: committed rejection envelope parsing, uncertain manual retry pre-write/auth denial classification, and metadata clearing before refresh in rejection paths. [Exact fixes/tests](../../backend/docs/be008_frontend_corrections.md). FE-008 stays disabled pending corrections and combined verification. No browser/deployed/app-DB proof or real transport fault is claimed; native occupied-slot coverage is not a forced simultaneous slot-claim race. Existing SEC-001/credential rotation remain separate.
+
 ## BE-008 / FE-008 activation gaps (2026-12-11)
 
 Backend offline implementation is verified; schema migration/native tests are prepared but unexecuted pending consolidated exact-target approval. Published frontend c3dff5c was inspected read-only: it accepts committed success snapshots, but not GET200 terminal business-rejection snapshots carrying response_status400/409; these currently stay unknown/locked. Its broad manual POST retry 400/403/404 classification may treat pre-write/auth/ownership denial of the retry as original operation rejection. Its CONFIRMED_REJECTION store path clears operation metadata before authoritative list refresh succeeds. These source-inspected paths need frontend-owner correction and combined verification before enabling VITE_ENABLE_BE008_APPOINTMENT_RECOVERY. A retry's pre-write/auth failure cannot rule out a delayed earlier authorized request. No frontend code was changed or browser test run. [Exact contract, findings and native plan](../../backend/docs/be008_appointment_reliability.md).

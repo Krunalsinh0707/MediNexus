@@ -1,5 +1,9 @@
 # Coordinated development changelog
 
+## 2026-12-11 — BE-008-NATIVE verification
+
+Executed the explicitly approved disposable migration once from d3e4f5a6b7c8 to f0a1b2c3d4e5. Independent three-role catalog/ACL/identity/zero-row checks and nine native tests passed; synthetic cleanup and initial stopped-state restoration completed with upgraded schema retained. Strengthened ownership/RESTRICT assertions; corrected PostgreSQL restrict_violation SQLSTATE expectation without changing application logic or catalog. Added precise frontend rejection/retry/refresh correction handoff and verified baseline evidence. No application DB access, frontend edits/activation, ML activation or push.
+
 ## 2026-12-11 — BE-008 durable direct appointment operations
 
 Added dedicated appointment operation model/revision f0a1b2c3d4e5, optional keyed cancel/reschedule with minimal terminal historical replay, actor-scoped reconciliation, independent versioned HMAC and PostgreSQL advisory/row-lock coordination. Confirmed business rejections use savepoint rollback before persistence; uncertain failures remain unresolved without automatic retry. Legacy unkeyed successful responses preserved. Added guarded exact-target migration/all-role verifier, current fresh-schema expectations, nine gated native tests and focused offline evidence. No database/service/migration execution, frontend implementation, ML dependency/artifact changes or push. [Handoff and approval plan](../../backend/docs/be008_appointment_reliability.md).

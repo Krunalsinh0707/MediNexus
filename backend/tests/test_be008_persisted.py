@@ -152,6 +152,23 @@ def test_native_cancel_replay_visibility_isolation(lab):
     assert counts(lab)==tuple(a+b for a,b in zip(before,(1,1,1)))
     with pytest.raises(HTTPException) as exc:reconcile(lab,key,actor=SimpleNamespace(user_id=lab['other'],role='patient'))
     assert exc.value.status_code==404
+    # Native ownership denial must prevent effects even under an independent key.
+    before_foreign=counts(lab)
+    with pytest.raises(HTTPException) as exc:
+        cancel(lab,appid,str(uuid4()),actor=SimpleNamespace(user_id=lab['other'],role='patient'))
+    assert exc.value.status_code==404 and exc.value.detail['code']=='NOT_FOUND'
+    assert counts(lab)==before_foreign
+    # Prove parent deletions are blocked by reviewed operation FKs, beyond catalog checks.
+    from sqlalchemy.exc import IntegrityError
+    for statement,identifier in [('DELETE FROM appointments WHERE id=:id',appid),
+                                 ('DELETE FROM users WHERE id=:id',lab['patient'])]:
+        with pytest.raises(IntegrityError) as restricted:
+            run(lab,lambda db:db.execute(text(statement),{'id':identifier}))
+        assert getattr(restricted.value.orig,'sqlstate',None) in {'23001','23503'}
+        assert restricted.value.orig.diag.constraint_name in {
+            'appointment_operations_appointment_id_fkey',
+            'appointment_operations_actor_user_id_fkey'}
+    assert counts(lab)==before_foreign
 
 
 def test_native_reschedule_historical_and_business_rejection(lab):

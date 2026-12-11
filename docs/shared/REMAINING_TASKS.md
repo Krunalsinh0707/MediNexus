@@ -1,5 +1,9 @@
 # Remaining tasks
 
+## BE-008-NATIVE — backend persisted scope completed (2026-12-11)
+
+BE-008 backend is PERSISTED_VERIFIED for the specifically authorized disposable scope, superseding native-pending records below. Migration f0a1b2c3d4e5 executed once; nine native cases passed; independent admin/owner/test final 105 tables/1095 columns/zero rows and guarded identity/ACL proof passed. Initial stopped service state restored; schema retained. No application DB migration. Frontend owner must complete rejection parsing, safe manual-retry pre-write denial handling and refresh-before-unlock retention, then combined synthetic browser/API verification before FE-008 activation. [Exact correction scenarios](../../backend/docs/be008_frontend_corrections.md). Genuine transport faults, forced simultaneous slot-claim race and deployed state remain outside this native evidence. SEC-001/rotation remain separate open tasks.
+
 ## BE-008 current allocation and completion boundary (2026-12-11)
 
 Codex/backend allocated by explicit owner request; backend offline scope IMPLEMENTATION_VERIFIED_NATIVE_PENDING, superseding the historical unassigned/not-started entry below. Dedicated appointment_operations and keyed request coordinator/reconciliation are implemented with migration f0a1b2c3d4e5 (105 tables/1095 columns expected), independent HMAC keys and historical terminal replay. Offline 135 passed; nine native cases prepared/skipped. No DB/service/migration execution. One consolidated approval is required for exact-profile disposable schema change, independent admin/owner/test checks, synthetic tests and scoped cleanup under the [reviewable execution plan](../../backend/docs/be008_appointment_reliability.md). Native proof, frontend rejection/retry/refresh follow-ups and combined integration remain open; FE-008 stays disabled, no exactly-once claim across different keys. Existing SEC-001/credential rotation remain separate open work.

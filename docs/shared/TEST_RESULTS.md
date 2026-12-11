@@ -1,5 +1,57 @@
 # Test and verification register
 
+## BE-008-NATIVE — authorized persisted verification (2026-12-11)
+
+**BE_008_PERSISTED_VERIFIED within the approved disposable native scope.** Initial clean workspace/branch/HEAD matched feature/backend-appointment-reliability, implementation f01f40782a303ef6f7e274a9f0c1bfb8096f12fc, parent 24ebd513d35467da4a7e7a7dfefcd0e6a10d95ce; migration ancestry d3e4f5a6b7c8→f0a1b2c3d4e5 matched. Owner's BE-008-NATIVE attachment explicitly authorized conditional disposable startup, the one migration, required scoped privileges, nine native cases/fixtures/cleanup, independent verification, state restoration and a local verification commit. No push.
+
+**Exact target:** medinexus-disposable-cloud-db / container 5d905471412774df2d6ff540d559c85d36f7c2d83d49711d2e3d0c09509678fc; image sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328; volume medinexus-disposable-cloud-pgdata; network medinexus-disposable-cloud-net / bca2406094fb7daaf167383bbcb2a3b4fa74929879acdac861d166118ca9324e. Host binding only 127.0.0.1:25432, bridge 172.18.0.2:5432; database medinexus_lab_disposable_test, PostgreSQL 18.7, physical and connected system ID 7716479205329244196. Profile SHA cc79bb770ebeb55831c0a9e51b2b92a49e3ed172340ac3a48c6f13e649d6e9a0 matches the approved protected file. Initial available RAM 12,007,844KiB; private mount/credential paths and separation from application storage verified. Physical control ID was read from stopped container pg_control without extraction to Git. Initial disposable/application containers stopped; port forwarding absent. Only the exact disposable container was started.
+
+Prepared harness executed from the authorized workspace with existing interpreter /workspaces/MediNexus-latest/backend/.venv/bin/python; no packages installed. Task-local /tmp/be008_native_run.py adapts the documented isolated launcher, strips application URLs and inherited HMS/PG settings, supplies pinned profile/per-role private passfiles, and selects exactly the reviewed action flag. Native mode supplies restricted test-role-only credentials/gates and generates synthetic HMAC/auth secrets in child memory without printing/storing them. No real credential contents were read into reports/Git. Initial system-Python helper import failed for missing Alembic before database work; using the existing backend interpreter resolved that environment issue without changing guards.
+
+| Exact action | Result |
+|---|---|
+| docker --host unix:///var/run/docker.sock start 5d905471412774df2d6ff540d559c85d36f7c2d83d49711d2e3d0c09509678fc | exit 0; initially stopped disposable only |
+| python /tmp/be008_native_run.py verify-before | exit 0; independent admin/owner/test proof, d3e4f5a6b7c8,104 tables/1081 columns, zero rows |
+| python /tmp/be008_native_run.py upgrade | invoked once, exit 0; only reviewed f0 revision committed; complete precommit and independent three-role postcommit proof passed |
+| python /tmp/be008_native_run.py verify-after | exit 0; separate pre-fixture three-role full new-schema/zero-row proof |
+| python /tmp/be008_native_run.py native (first attempt) | exit 1; first case stopped on over-narrow RESTRICT SQLSTATE assertion, 1 failed in 26.14s; fixture cleanup completed |
+| python /tmp/be008_native_run.py verify-after | exit 0; independently proved intact new schema and zero rows after failed test cleanup |
+| python /tmp/be008_native_run.py native (corrected assertion) | exit 0; **9 passed in 162.78s (0:02:42)**; affected first case plus eight previously unrun cases |
+| python /tmp/be008_native_run.py final | exit 0; full prepared three-role verifier plus explicit independent per-role actual inventory/zero/prepared-transaction counts |
+| docker --host unix:///var/run/docker.sock stop --time 30 5d905471412774df2d6ff540d559c85d36f7c2d83d49711d2e3d0c09509678fc | exit 0; restores initial stopped state, retains upgraded volume/schema |
+
+Native child command: existing interpreter `-B -m pytest -q --tb=short -x backend/tests/test_be008_persisted.py`, authorized `HMS_BE008_PERSISTED=1`, `HMS_BE008_TEST_APPROVAL=f0a1b2c3d4e5`, all existing target/profile/role/URL isolation gates retained. No historical infrastructure or ML suite was repeated. No schema retry, downgrade, broad grant, restore, truncation or unrelated migration. Existing owner default privileges correctly granted new test-role DML and sequence USAGE/SELECT; manual permission changes were unnecessary.
+
+**Nine exact native scenarios:**
+
+1. Cancellation/replay visibility through new Session transactions; equal historical body, one operation/notification/audit effect; foreign actor GET and mutation denied; reviewed new RESTRICT constraints block appointment/user parent deletion.
+2. Reschedule twice with different keys, replay/GET first historical result while current slot is newer; commit/replay UNCHANGED_SLOT business rejection without additional notification/audit.
+3. Notification before-flush failure: full action/effect/operation rollback and no committed result.
+4. Audit before-flush failure: same independent rollback/visibility checks.
+5. Operation before-flush failure: same rollback/no committed result checks.
+6. Real COMMIT followed by injected lost acknowledgment: safe 503 unresolved, subsequent original-key GET/replay returns the committed cancellation with single effects; no automatic re-execution.
+7. Same-key overlap on separate connections: held transaction advisory lock yields pending reconciliation and 409 contention, then original commit/replay without duplicate effects. Native pending service result is None; HTTP202 formatting is covered by retained offline HTTP tests, not a live HTTP server here.
+8. Different-key overlapping cancellation requests:200 then409 eligibility result, two terminal operations, one mutation/notification/audit. No cross-key deduplication claim or direct forced measurement of row-lock wait.
+9. Existing occupied-slot rejection, same-key changed-payload409 conflict and unchanged slots. This does not force simultaneous slot claims against the unique index.
+
+Added assertions address critical native ownership/retention requirements missing from the original first case. The first RESTRICT attempt correctly raised SQLSTATE 23001 (psycopg.errors.RestrictViolation), while the test initially expected only 23503 (ForeignKeyViolation). Corrected the assertion to accept 23001/23503 **and require one of the exact two reviewed appointment operation FK names**. Catalog expectations and application/migration logic were not relaxed or changed. Scoped cleanup and independent three-role zero proof were established before rerunning. Unique final coverage is nine passing cases, not ten passing scenarios. No genuine network fault is claimed; response loss is deliberately injected after actual COMMIT.
+
+**Final independent measured results:**
+
+| Connected role | Revision | Application tables | Columns | Application rows | Prepared transactions | System ID |
+|---|---|---:|---:|---:|---:|---|
+| medinexus_db002_admin | f0a1b2c3d4e5 |105|1095|0|0|7716479205329244196|
+| medinexus_db002_owner | f0a1b2c3d4e5 |105|1095|0|0|7716479205329244196|
+| medinexus_db002_test | f0a1b2c3d4e5 |105|1095|0|0|7716479205329244196|
+
+The unchanged independent verifier checked full types/nullability/defaults/identity, constraints/indexes/FKs, sequences, ACL/default grants, RLS/persistence, clinical/appointment/chat guards, helper integrity, actual role/physical/connected identities and no unrelated clients. Counts exclude alembic_version. Each fixture deleted only its synthetic actor operations before appointments/doctor/department/users, plus fixture-owned notifications/audits; all 105 application tables empty after cleanup. No immutable clinical records were created or bypassed. Identity sequences may advance and were not reset.
+
+Final Docker/physical proof: disposable Running=false, ExitCode 0, system ID 7716479205329244196 and upgraded medinexus-disposable-cloud-pgdata retained. Application container 534af262610b remained stopped, StartedAt 2026-12-08T18:45:40.740874981Z, FinishedAt 2026-12-09T04:36:07.123466162Z. Application URL/credentials were absent from execution environments; all connections were explicitly pinned to the approved disposable DB. No application connection/mutation or unrelated service operation. Final forwarding 25432 absent; clinical ML and FE-008 remain disabled.
+
+Static post-verification: `python -m compileall -q backend/tests/test_be008_persisted.py`, `git diff --check`, `python backend/scripts/check_tracked_uploads.py` pass. Upload guard reports no tracked runtime uploads. Verification checkpoint contains only the strengthened native test and evidence/handoff documents; no runtime launcher, credentials/private env, uploads, models, logs/dumps or generated files.
+
+[Precise Antigravity correction handoff](../../backend/docs/be008_frontend_corrections.md) includes exact committed-success/rejection, pending/missing/unresolved JSON, HTTP statuses/error codes, source/test references, current incompatible paths and regression cases. Persisted terminal business rejection is never inferred from failed lookup or pre-write retry denial; metadata/action locks must survive refresh failure. FE-008 stays disabled pending its three fixes and combined browser/API review. Browser/deployed bearer-auth E2E, genuine transport faults, forced concurrent slot-claim races and application DB migration remain outside this verification scope.
+
 ## BE-008 — offline implementation verified, native pending (2026-12-11)
 
 **Status: BE_008_IMPLEMENTATION_VERIFIED_NATIVE_PENDING.** No application or disposable database connection, Docker/service action, migration execution, fixture provisioning, ML inference or retraining occurred. Native proof is not claimed. Initial worktree was clean on approved ML `24ebd513d35467da4a7e7a7dfefcd0e6a10d95ce`, parent `9b70d6328b440457fc334ef0ee7a6a510f6db995`. Created feature/backend-appointment-reliability from that exact baseline. `git ls-remote --heads origin` matched approved ML/report/combined frontend refs and preserved branches. Combined frontend e88670fe was fetched/read-only inspected; no FE-008A commit existed.
