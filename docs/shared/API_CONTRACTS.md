@@ -1,5 +1,20 @@
 # API contracts and route inventory
 
+## FE-008 / BE-008 direct appointment idempotency and reconciliation contract (PROPOSED / NOT_IMPLEMENTED on backend)
+
+Frontend support is implemented behind a disabled-by-default capability guard (`APPOINTMENT_RECOVERY_CAPABILITIES_DEFAULTS = { keyedMutationsEnabled: false, reconciliationEndpointEnabled: false }`) in `frontend/src/pages/patient/appointmentManagementModel.js` and `frontend/src/services/hospitalService.js` on `feature/frontend-appointment-reliability`. Backend `BE-008` endpoints, `appointment_operations` table, and Alembic migration remain pending Codex implementation; zero requests are sent to unsupported endpoints in the default application.
+
+- **Keyed mutation endpoints (proposed extension to `BE-002`):**
+  - `POST /appointments/{appointment_id}/cancel` (empty body) and `POST /appointments/{appointment_id}/reschedule` (`{"appointment_date":"YYYY-MM-DD","time_slot":"..."}`) accept optional `Idempotency-Key` (canonical lowercase UUIDv4, 36 chars). Omitting the header preserves legacy unkeyed `BE-002` behavior; `FE-008` requires `Idempotency-Key` when activated and applies a `15000 ms` request timeout.
+  - Response headers on keyed requests: `Cache-Control: no-store`, `Idempotency-Replayed: false|true` on `200`, `Retry-After: 2` on `409 OPERATION_IN_PROGRESS`.
+  - Canonical HMAC-SHA256 binding uses dedicated `HMS_APPOINTMENT_HMAC_ACTIVE_VERSION` / `HMS_APPOINTMENT_HMAC_KEYS_JSON` (never `SECRET_KEY`), binding `(actor_user_id, operation_type, appointment_id, fields)` where `operation_type` is `"appointment_cancel"` or `"appointment_reschedule"`.
+  - Same-key replay (`200`, `Idempotency-Replayed: true`) returns the committed `AppointmentMutationResponse` snapshot without repeating `Notification`/`AuditLog`; frontend must refresh `GET /appointments/my` before unlocking further mutations and never overwrite newer authoritative appointment state with a historical snapshot.
+- **Proposed reconciliation endpoint:** `GET /appointments/operations/{operation_type}/{key}` (bearer auth, patient role only, `Cache-Control: no-store`; does not require HMAC keys):
+  - `200`: `{"operation_type":"appointment_cancel"|"appointment_reschedule","appointment_id":int,"response_status":200,"response":{"id":int,"doctor_id":int,"appointment_date":"YYYY-MM-DD HH:MM","time_slot":"...","status":"CANCELLED"|"REQUESTED"}}`.
+  - `202`: pending lock held (`Retry-After: 2`).
+  - `404`: `{"detail":{"code":"NO_COMMITTED_RESULT","message":"..."}}` (non-disclosing for absent or foreign-owned keys; frontend treats `404` as `UNKNOWN_OUTCOME`, preserves metadata, refreshes `GET /appointments/my`, and never classifies it as `RECONCILED_REJECTION`).
+- **Error codes (`{"detail":{"code":"...","message":"..."}}`):** `400 INVALID_IDEMPOTENCY_KEY | INVALID_OPERATION_TYPE`; `409 IDEMPOTENCY_KEY_REUSED | OPERATION_IN_PROGRESS`; `503 IDEMPOTENCY_CONFIG_UNAVAILABLE | IDEMPOTENCY_HISTORICAL_KEY_UNAVAILABLE | UNSUPPORTED_RESPONSE_SCHEMA | RESPONSE_UNAVAILABLE`; existing `401`/`403`/`404`/`409`/`422`/`503 SCHEDULING_NOT_READY` business errors unchanged.
+
 ## FE-ML-001 proposed research ML inference contract (PROPOSED / NOT_IMPLEMENTED)
 
 Codex has not yet implemented research ML backend routes. Frontend `researchMlService.js` enforces a fail-closed client boundary (`backendInferenceImplemented: false`, `statusEndpointImplemented: false`) and makes zero requests to unimplemented endpoints until backend availability and authorization are verified.

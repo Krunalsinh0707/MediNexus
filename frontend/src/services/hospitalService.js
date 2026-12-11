@@ -1,9 +1,30 @@
 import api from './api.js';
+import { isValidUuidV4 } from '../utils/idempotencyKey.js';
+import {
+  APPOINTMENT_RECOVERY_CAPABILITIES_DEFAULTS,
+  KEYED_APPOINTMENT_MUTATION_TIMEOUT_MS,
+  parseReplayedHeader,
+  parseRetryAfterSeconds,
+  resolveAppointmentRecoveryCapabilities,
+} from '../pages/patient/appointmentManagementModel.js';
+import { APPOINTMENT_OPERATION_TYPES } from '../pages/patient/appointmentOperationStorage.js';
 
-function createLocalAppointmentContractError(code, message) {
+export const PROPOSED_BE008_APPOINTMENT_CONTRACT = Object.freeze({
+  cancelPath: '/appointments/{appointment_id}/cancel',
+  reschedulePath: '/appointments/{appointment_id}/reschedule',
+  reconcilePath: '/appointments/operations/{operation_type}/{key}',
+  operationTypes: Object.freeze([
+    APPOINTMENT_OPERATION_TYPES.CANCEL,
+    APPOINTMENT_OPERATION_TYPES.RESCHEDULE,
+  ]),
+  keyedMutationTimeoutMs: KEYED_APPOINTMENT_MUTATION_TIMEOUT_MS,
+});
+
+function createLocalAppointmentContractError(code, message, status = 400) {
   const err = new Error(message);
   err.isLocalContractError = true;
   err.code = code;
+  err.status = status;
   return err;
 }
 
@@ -37,8 +58,61 @@ function assertStrictDateOnly(value) {
   }
 }
 
-export function createHospitalService(httpClient = api) {
+function buildKeyedMutationConfig(options = {}, effectiveCapabilities) {
+  const {
+    idempotencyKey,
+    requireIdempotencyKey = false,
+    signal,
+    timeoutMs,
+  } = options || {};
+
+  const wantsKeyed = requireIdempotencyKey || idempotencyKey !== undefined;
+  if (!wantsKeyed && !signal && timeoutMs === undefined) {
+    return { config: undefined, keyed: false };
+  }
+
+  const config = {};
+
+  if (wantsKeyed) {
+    if (effectiveCapabilities.keyedMutationsEnabled !== true) {
+      throw createLocalAppointmentContractError(
+        'KEYED_APPOINTMENT_WORKFLOW_DISABLED',
+        'Durable keyed appointment recovery is disabled until backend support is verified.',
+        503
+      );
+    }
+    if (!isValidUuidV4(idempotencyKey)) {
+      throw createLocalAppointmentContractError(
+        'INVALID_IDEMPOTENCY_KEY',
+        'A valid canonical lowercase UUIDv4 Idempotency-Key is required.'
+      );
+    }
+    config.headers = { 'Idempotency-Key': idempotencyKey };
+    config.timeout =
+      Number.isInteger(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : KEYED_APPOINTMENT_MUTATION_TIMEOUT_MS;
+  } else if (Number.isInteger(timeoutMs) && timeoutMs > 0) {
+    config.timeout = timeoutMs;
+  }
+
+  if (signal) {
+    config.signal = signal;
+  }
+
+  return { config, keyed: wantsKeyed };
+}
+
+export function createHospitalService(
+  httpClient = api,
+  baseCapabilities = APPOINTMENT_RECOVERY_CAPABILITIES_DEFAULTS
+) {
+  const normalizedBaseCapabilities =
+    resolveAppointmentRecoveryCapabilities(baseCapabilities);
+
   return {
+    getCapabilities: () => normalizedBaseCapabilities,
+
     getDepartments: async () => {
       const response = await httpClient.get('/departments');
       return response.data;
@@ -98,14 +172,33 @@ export function createHospitalService(httpClient = api) {
       return response.data;
     },
 
-    cancelPatientAppointment: async (appointmentId) => {
+    cancelPatientAppointment: async (appointmentId, options = {}) => {
       assertPositiveIntegerId(appointmentId, 'appointment identifier');
+      const effectiveCapabilities = options?.capabilities
+        ? resolveAppointmentRecoveryCapabilities({
+            ...normalizedBaseCapabilities,
+            ...options.capabilities,
+          })
+        : normalizedBaseCapabilities;
+      const { config } = buildKeyedMutationConfig(options, effectiveCapabilities);
+
       // BE-002 expects an empty POST body and derives patient ownership from bearer auth.
-      const response = await httpClient.post(`/appointments/${appointmentId}/cancel`);
+      const response = config
+        ? await httpClient.post(`/appointments/${appointmentId}/cancel`, undefined, config)
+        : await httpClient.post(`/appointments/${appointmentId}/cancel`);
+
+      if (options?.includeMeta) {
+        return {
+          data: response.data,
+          status: response.status,
+          headers: response.headers,
+          replayed: parseReplayedHeader(response.headers),
+        };
+      }
       return response.data;
     },
 
-    reschedulePatientAppointment: async (appointmentId, payload = {}) => {
+    reschedulePatientAppointment: async (appointmentId, payload = {}, options = {}) => {
       assertPositiveIntegerId(appointmentId, 'appointment identifier');
       const appointmentDate = payload?.appointment_date;
       const timeSlot = payload?.time_slot;
@@ -116,11 +209,77 @@ export function createHospitalService(httpClient = api) {
           'Select an available canonical time slot.'
         );
       }
-      const response = await httpClient.post(`/appointments/${appointmentId}/reschedule`, {
+      const effectiveCapabilities = options?.capabilities
+        ? resolveAppointmentRecoveryCapabilities({
+            ...normalizedBaseCapabilities,
+            ...options.capabilities,
+          })
+        : normalizedBaseCapabilities;
+      const { config } = buildKeyedMutationConfig(options, effectiveCapabilities);
+
+      const body = {
         appointment_date: appointmentDate,
         time_slot: timeSlot,
-      });
+      };
+      const response = config
+        ? await httpClient.post(`/appointments/${appointmentId}/reschedule`, body, config)
+        : await httpClient.post(`/appointments/${appointmentId}/reschedule`, body);
+
+      if (options?.includeMeta) {
+        return {
+          data: response.data,
+          status: response.status,
+          headers: response.headers,
+          replayed: parseReplayedHeader(response.headers),
+        };
+      }
       return response.data;
+    },
+
+    reconcileAppointmentOperation: async (operationType, key, options = {}) => {
+      if (
+        operationType !== APPOINTMENT_OPERATION_TYPES.CANCEL &&
+        operationType !== APPOINTMENT_OPERATION_TYPES.RESCHEDULE
+      ) {
+        throw createLocalAppointmentContractError(
+          'INVALID_OPERATION_TYPE',
+          'Unsupported appointment operation type.'
+        );
+      }
+      if (!isValidUuidV4(key)) {
+        throw createLocalAppointmentContractError(
+          'INVALID_IDEMPOTENCY_KEY',
+          'A valid canonical lowercase UUIDv4 key is required for reconciliation.'
+        );
+      }
+
+      const effectiveCapabilities = options?.capabilities
+        ? resolveAppointmentRecoveryCapabilities({
+            ...normalizedBaseCapabilities,
+            ...options.capabilities,
+          })
+        : normalizedBaseCapabilities;
+
+      if (effectiveCapabilities.reconciliationEndpointEnabled !== true) {
+        throw createLocalAppointmentContractError(
+          'RECONCILIATION_ENDPOINT_DISABLED',
+          'Appointment operation status lookup is disabled until backend support is verified.',
+          503
+        );
+      }
+
+      const config = options?.signal ? { signal: options.signal } : undefined;
+      const response = config
+        ? await httpClient.get(`/appointments/operations/${operationType}/${key}`, config)
+        : await httpClient.get(`/appointments/operations/${operationType}/${key}`);
+
+      return {
+        status: response.status,
+        data: response.data,
+        headers: response.headers,
+        retryAfterSeconds:
+          response.status === 202 ? parseRetryAfterSeconds(response.headers) : null,
+      };
     },
 
     getDoctorAppointments: async () => {
@@ -150,7 +309,10 @@ export function createHospitalService(httpClient = api) {
   };
 }
 
-const defaultHospitalService = createHospitalService(api);
+const defaultHospitalService = createHospitalService(
+  api,
+  resolveAppointmentRecoveryCapabilities()
+);
 
 export const getDepartments = defaultHospitalService.getDepartments;
 export const getDepartmentDetails = defaultHospitalService.getDepartmentDetails;
@@ -163,6 +325,7 @@ export const getAppointmentAvailability = defaultHospitalService.getAppointmentA
 export const getMyAppointments = defaultHospitalService.getMyAppointments;
 export const cancelPatientAppointment = defaultHospitalService.cancelPatientAppointment;
 export const reschedulePatientAppointment = defaultHospitalService.reschedulePatientAppointment;
+export const reconcileAppointmentOperation = defaultHospitalService.reconcileAppointmentOperation;
 export const getDoctorAppointments = defaultHospitalService.getDoctorAppointments;
 export const updateAppointmentStatus = defaultHospitalService.updateAppointmentStatus;
 export const getPatientClinicalSummary = defaultHospitalService.getPatientClinicalSummary;

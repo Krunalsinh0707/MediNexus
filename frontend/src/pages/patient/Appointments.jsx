@@ -319,6 +319,9 @@ const AppointmentsWorkspace = ({ accountScopeId, store }) => {
   const orphanUnresolvedOutcomes = Object.values(state.unresolvedByAppointmentId).filter(
     (item) => item && !visibleAppointmentIds.has(item.appointmentId)
   );
+  const orphanRecoveryOperations = Object.values(state.operationsByAppointmentId || {}).filter(
+    (item) => item && !visibleAppointmentIds.has(item.appointmentId)
+  );
 
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto space-y-8">
@@ -572,6 +575,40 @@ const AppointmentsWorkspace = ({ accountScopeId, store }) => {
             </div>
           )}
 
+          {state.storageWarning && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-semibold flex items-start gap-2"
+            >
+              <AlertTriangle size={15} className="text-amber-700 shrink-0 mt-0.5" />
+              <span>{state.storageWarning}</span>
+            </div>
+          )}
+
+          {orphanRecoveryOperations.map((op) => (
+            <div
+              key={`orphan-op-${op.appointmentId}`}
+              role="alert"
+              className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-2"
+            >
+              <p className="font-bold">
+                Appointment #{op.appointmentId} — pending operation status check
+              </p>
+              <p>{op.message}</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => store.checkAppointmentOperationStatus(op.appointmentId)}
+                  disabled={Boolean(state.checkingStatusByAppointmentId[op.appointmentId])}
+                  className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white font-semibold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw size={12} />
+                  Check appointment status
+                </button>
+              </div>
+            </div>
+          ))}
+
           {orphanUnresolvedOutcomes.map((unresolved) => (
             <div
               key={`orphan-${unresolved.appointmentId}`}
@@ -612,13 +649,17 @@ const AppointmentsWorkspace = ({ accountScopeId, store }) => {
                 <AppointmentCard
                   key={app.id}
                   appointment={app}
+                  accountScopeId={accountScopeId}
                   inFlightAction={state.inFlightByAppointmentId[app.id] || null}
                   unresolvedOutcome={state.unresolvedByAppointmentId[app.id] || null}
+                  recoveryOperation={state.operationsByAppointmentId?.[app.id] || null}
                   isCheckingStatus={Boolean(state.checkingStatusByAppointmentId[app.id])}
                   onOpenCancel={store.openCancelDialog}
                   onOpenReschedule={store.openRescheduleDialog}
                   onCheckStatus={store.checkAppointmentStatus}
+                  onRetryOperation={store.retryAppointmentOperation}
                   onDismissUnresolved={store.dismissUnresolvedOutcome}
+                  onDismissOperation={store.dismissAppointmentOperation}
                 />
               ))}
             </div>

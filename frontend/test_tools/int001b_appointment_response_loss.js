@@ -122,6 +122,20 @@ export function validateTimeoutMs(raw) {
   return num;
 }
 
+const CANONICAL_UUID_V4_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function readCdpHeader(headers, targetName) {
+  if (!headers || typeof headers !== 'object') return null;
+  const lower = targetName.toLowerCase();
+  if (Array.isArray(headers)) {
+    const pair = headers.find((item) => item?.name?.toLowerCase() === lower);
+    return pair ? String(pair.value) : null;
+  }
+  const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === lower);
+  return entry ? String(entry[1]) : null;
+}
+
 export function validateArmConfig(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     throw new Error('Explicit arming configuration is required.');
@@ -141,6 +155,7 @@ export function validateArmConfig(config) {
   return Object.freeze({
     arm: true,
     authorizeSyntheticTest: true,
+    requireKeyed: Boolean(config.requireKeyed),
     operation: OPERATIONS[config.operation],
     appointmentId: parseAppointmentId(config.appointmentId),
     faultMode: FAULT_MODES[config.faultMode],
@@ -171,6 +186,7 @@ export function parseArguments(argv) {
   const raw = {
     arm: false,
     authorizeSyntheticTest: false,
+    requireKeyed: false,
     operation: null,
     appointmentId: null,
     faultMode: null,
@@ -204,6 +220,12 @@ export function parseArguments(argv) {
       }
       seen.add(token);
       raw.authorizeSyntheticTest = true;
+    } else if (token === '--require-keyed') {
+      if (seen.has(token)) {
+        throw new Error('Duplicate flag --require-keyed is not allowed.');
+      }
+      seen.add(token);
+      raw.requireKeyed = true;
     } else if (token === '--operation') {
       raw.operation = readValue(i, token);
       i += 1;
@@ -323,7 +345,24 @@ export function responseMatches(event, config) {
   }
 
   const targetPath = expectedMutationPath(config.operation, config.appointmentId);
-  return url.pathname === targetPath;
+  if (url.pathname !== targetPath) {
+    return false;
+  }
+
+  if (config.requireKeyed) {
+    const key = readCdpHeader(event.request.headers, 'idempotency-key');
+    const replayed = readCdpHeader(event.responseHeaders, 'idempotency-replayed');
+    const cacheControl = readCdpHeader(event.responseHeaders, 'cache-control');
+    if (
+      !CANONICAL_UUID_V4_RE.test(key || '') ||
+      replayed?.trim().toLowerCase() !== 'false' ||
+      !cacheControl?.toLowerCase().includes('no-store')
+    ) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 function encodeAsciiBase64(text) {

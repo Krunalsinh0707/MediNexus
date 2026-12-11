@@ -21,6 +21,67 @@ export const UNRESOLVED_PHASES = Object.freeze({
   REFRESH_FAILED: 'refresh_failed',
 });
 
+export const APPOINTMENT_RECOVERY_STATES = Object.freeze({
+  IDLE: 'idle',
+  SUBMITTING: 'submitting',
+  CONFIRMED_SUCCESS: 'confirmed_success',
+  CONFIRMED_REJECTION: 'confirmed_rejection',
+  UNKNOWN_OUTCOME: 'unknown_outcome',
+  RECONCILING: 'reconciling',
+  RECONCILED_SUCCESS: 'reconciled_success',
+  RECONCILED_REJECTION: 'reconciled_rejection',
+});
+
+export const APPOINTMENT_UNKNOWN_SUBSTATES = Object.freeze({
+  NETWORK_OR_SERVER: 'network_or_server',
+  WAITING_COMPLETION: 'waiting_completion',
+  NO_COMMITTED_RESULT: 'no_committed_result',
+  RECOVERY_UNAVAILABLE: 'recovery_unavailable',
+  CONTRACT_BLOCKED: 'contract_blocked',
+  AUTH_ERROR: 'auth_error',
+  REFRESH_REQUIRED: 'refresh_required',
+});
+
+/**
+ * BE-008 backend endpoints are not yet active. Keep keyed appointment mutations
+ * and operation reconciliation disabled by default until backend integration is verified.
+ */
+export const APPOINTMENT_RECOVERY_CAPABILITIES_DEFAULTS = Object.freeze({
+  keyedMutationsEnabled: false,
+  reconciliationEndpointEnabled: false,
+});
+
+export function resolveAppointmentRecoveryCapabilities(overrides = null) {
+  const envEnabled =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env?.VITE_ENABLE_BE008_APPOINTMENT_RECOVERY === 'true';
+
+  const base = envEnabled
+    ? { keyedMutationsEnabled: true, reconciliationEndpointEnabled: true }
+    : APPOINTMENT_RECOVERY_CAPABILITIES_DEFAULTS;
+
+  if (!overrides || typeof overrides !== 'object') {
+    return Object.freeze({ ...base });
+  }
+
+  return Object.freeze({
+    keyedMutationsEnabled:
+      typeof overrides.keyedMutationsEnabled === 'boolean'
+        ? overrides.keyedMutationsEnabled
+        : base.keyedMutationsEnabled,
+    reconciliationEndpointEnabled:
+      typeof overrides.reconciliationEndpointEnabled === 'boolean'
+        ? overrides.reconciliationEndpointEnabled
+        : base.reconciliationEndpointEnabled,
+  });
+}
+
+export const KEYED_APPOINTMENT_MUTATION_TIMEOUT_MS = 15_000;
+export const MAX_AUTO_RECONCILIATION_ATTEMPTS = 5;
+export const DEFAULT_RETRY_AFTER_SECONDS = 2;
+export const MANUAL_RECONCILE_COOLDOWN_SECONDS = 2;
+export const MANUAL_RECONCILE_COOLDOWN_MS = MANUAL_RECONCILE_COOLDOWN_SECONDS * 1000;
+
 export const UNCERTAIN_APPOINTMENT_MESSAGE =
   'Your appointment may already have been updated. Refresh its status before trying again.';
 
@@ -53,9 +114,27 @@ const CODE_MESSAGES = Object.freeze({
   NOT_FOUND: 'This appointment could not be found for your account.',
   PATIENT_REQUIRED: 'A patient account is required to manage appointments.',
   SCHEDULING_NOT_READY: 'Appointment scheduling is temporarily unavailable while slot protection is unavailable.',
+  INVALID_IDEMPOTENCY_KEY: 'A valid operation key is required for this appointment update.',
+  INVALID_OPERATION_TYPE: 'This appointment operation type is not supported.',
+  KEYED_APPOINTMENT_WORKFLOW_DISABLED:
+    'Durable keyed appointment recovery is disabled until backend support is verified.',
+  RECONCILIATION_ENDPOINT_DISABLED:
+    'Appointment operation status lookup is disabled until backend support is verified.',
 });
 
 const INTERNAL_LEAK_RE = /(traceback|sqlalchemy|psycopg|postgres|select\s+.*from|exception|stack|syntaxerror)/i;
+
+const COMMITTED_UNRECOVERABLE_CODES = new Set([
+  'UNSUPPORTED_RESPONSE_SCHEMA',
+  'RESPONSE_UNAVAILABLE',
+]);
+
+const PRE_WRITE_CONTRACT_CODES = new Set([
+  'INVALID_IDEMPOTENCY_KEY',
+  'INVALID_OPERATION_TYPE',
+  'KEYED_APPOINTMENT_WORKFLOW_DISABLED',
+  'RECONCILIATION_ENDPOINT_DISABLED',
+]);
 
 function safeBackendMessage(message) {
   if (typeof message !== 'string') return null;
@@ -63,6 +142,44 @@ function safeBackendMessage(message) {
   if (!trimmed || trimmed.length > 260) return null;
   if (INTERNAL_LEAK_RE.test(trimmed)) return null;
   return trimmed;
+}
+
+export function readHeader(headers, targetName) {
+  if (!headers) return undefined;
+  const lowerTarget = targetName.toLowerCase();
+  if (typeof headers.get === 'function') {
+    const val = headers.get(targetName) ?? headers.get(lowerTarget);
+    return val === null ? undefined : val;
+  }
+  if (typeof headers === 'object') {
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === lowerTarget) {
+        return v;
+      }
+    }
+  }
+  return undefined;
+}
+
+export function parseReplayedHeader(headers) {
+  const raw = readHeader(headers, 'idempotency-replayed');
+  if (raw === undefined || raw === null) return null;
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  return null;
+}
+
+export function parseRetryAfterSeconds(headers, fallback = DEFAULT_RETRY_AFTER_SECONDS) {
+  const raw = readHeader(headers, 'retry-after');
+  if (raw === undefined || raw === null || raw === '') {
+    return fallback;
+  }
+  const numeric = Number(String(raw).trim());
+  if (Number.isFinite(numeric) && numeric > 0) {
+    return Math.min(60, Math.max(1, Math.ceil(numeric)));
+  }
+  return fallback;
 }
 
 export function isPositiveIntegerId(value) {
@@ -122,10 +239,26 @@ export function isUnresolvedBlockingAppointment(unresolvedOutcome) {
   if (unresolvedOutcome.phase !== UNRESOLVED_PHASES.OBSERVED_MATCHING) {
     return true;
   }
-  // Cancelling reaches a terminal state where backend eligibility disables further mutations.
-  // Rescheduling keeps status REQUESTED and direct endpoints lack idempotency/operation IDs,
-  // so observing the requested slot cannot rule out a delayed request overwriting later writes.
   return unresolvedOutcome.action !== APPOINTMENT_MUTATION_ACTIONS.CANCEL;
+}
+
+export function isRecoveryOperationBlockingMutations(operation) {
+  if (!operation) return false;
+  if (
+    operation.state === APPOINTMENT_RECOVERY_STATES.SUBMITTING ||
+    operation.state === APPOINTMENT_RECOVERY_STATES.RECONCILING ||
+    operation.state === APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME
+  ) {
+    return true;
+  }
+  if (
+    (operation.state === APPOINTMENT_RECOVERY_STATES.CONFIRMED_SUCCESS ||
+      operation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS) &&
+    operation.needsAuthoritativeRefresh === true
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function mapIneligibleReason(reasonCode, canCancelFlag, canRescheduleFlag) {
@@ -147,7 +280,7 @@ function mapIneligibleReason(reasonCode, canCancelFlag, canRescheduleFlag) {
  */
 export function deriveAppointmentEligibility(
   appointment,
-  { isMutationInFlight = false, unresolvedOutcome = null } = {}
+  { isMutationInFlight = false, unresolvedOutcome = null, recoveryOperation = null } = {}
 ) {
   if (!appointment || typeof appointment !== 'object' || !isPositiveIntegerId(appointment.id)) {
     return {
@@ -172,8 +305,12 @@ export function deriveAppointmentEligibility(
   const backendCanReschedule = hasValidRescheduleFlag && appointment.can_reschedule === true;
 
   const rescheduleDoctorUnavailable = backendCanReschedule && !doctorIdValid;
-  const blockedByUnresolved = isUnresolvedBlockingAppointment(unresolvedOutcome);
-  const blockedByInFlight = Boolean(isMutationInFlight);
+  const blockedByRecoveryOperation = isRecoveryOperationBlockingMutations(recoveryOperation);
+  const blockedByUnresolved =
+    blockedByRecoveryOperation || isUnresolvedBlockingAppointment(unresolvedOutcome);
+  const blockedByInFlight =
+    Boolean(isMutationInFlight) ||
+    recoveryOperation?.state === APPOINTMENT_RECOVERY_STATES.SUBMITTING;
 
   const canCancel = backendCanCancel && !blockedByUnresolved && !blockedByInFlight;
   const canReschedule =
@@ -182,6 +319,17 @@ export function deriveAppointmentEligibility(
   let reasonText = null;
   if (blockedByInFlight) {
     reasonText = 'An update for this appointment is currently in progress.';
+  } else if (blockedByRecoveryOperation) {
+    if (
+      recoveryOperation?.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS &&
+      recoveryOperation?.needsAuthoritativeRefresh
+    ) {
+      reasonText =
+        'Original operation result was recovered, but current appointment eligibility must be refreshed before further changes.';
+    } else {
+      reasonText =
+        'Actions are paused until the pending appointment operation status is verified.';
+    }
   } else if (blockedByUnresolved) {
     if (
       unresolvedOutcome?.phase === UNRESOLVED_PHASES.OBSERVED_MATCHING &&
@@ -232,6 +380,7 @@ export function parseAppointmentErrorEnvelope(error) {
       status: null,
       code: null,
       message: null,
+      retryAfterSeconds: null,
       isNetworkOrTimeout: true,
       isLocalContractError: false,
     };
@@ -239,9 +388,10 @@ export function parseAppointmentErrorEnvelope(error) {
 
   if (error.isLocalContractError) {
     return {
-      status: 400,
+      status: error.status ?? 400,
       code: error.code || 'LOCAL_CONTRACT_ERROR',
       message: safeBackendMessage(error.message) || 'Check the selected appointment details.',
+      retryAfterSeconds: null,
       isNetworkOrTimeout: false,
       isLocalContractError: true,
     };
@@ -252,12 +402,14 @@ export function parseAppointmentErrorEnvelope(error) {
       status: null,
       code: typeof error.code === 'string' ? error.code : 'NETWORK_OR_TIMEOUT',
       message: null,
+      retryAfterSeconds: null,
       isNetworkOrTimeout: true,
       isLocalContractError: false,
     };
   }
 
   const status = error.response.status ?? null;
+  const headers = error.response.headers;
   const detail = error.response.data?.detail;
 
   let code = null;
@@ -273,10 +425,16 @@ export function parseAppointmentErrorEnvelope(error) {
     message = safeBackendMessage(detail[0]?.msg);
   }
 
+  const retryAfterSeconds =
+    (status === 409 && code === 'OPERATION_IN_PROGRESS') || status === 202
+      ? parseRetryAfterSeconds(headers, DEFAULT_RETRY_AFTER_SECONDS)
+      : null;
+
   return {
     status,
     code,
     message,
+    retryAfterSeconds,
     isNetworkOrTimeout: false,
     isLocalContractError: false,
   };
@@ -415,9 +573,7 @@ export function isValidAuthoritativeAppointmentResponse(data, expectedAppointmen
 }
 
 /**
- * Classifies direct appointment mutation HTTP outcomes strictly against BE-002.
- * Network losses, timeouts, malformed 2xx payloads, 500/502/504, and non-config 503s
- * classify as UNCERTAIN so no retry or false rollback claim occurs.
+ * Classifies unkeyed BE-002 direct appointment mutation HTTP outcomes.
  */
 export function classifyAppointmentMutationOutcome({
   action,
@@ -564,7 +720,511 @@ export function classifyAppointmentMutationOutcome({
 }
 
 /**
- * Evaluates a refreshed GET /appointments/my snapshot against an unresolved mutation.
+ * Classifies BE-008 keyed appointment POST outcomes across the 8-state recovery machine.
+ * Distinguishes first-attempt pre-write rejections from rejections after an earlier uncertain attempt.
+ */
+export function classifyKeyedAppointmentWriteOutcome({
+  action,
+  expectedAppointmentId,
+  data,
+  headers,
+  error,
+  isRetryAttempt = false,
+}) {
+  if (!error) {
+    if (!isValidAuthoritativeAppointmentResponse(data, expectedAppointmentId)) {
+      return {
+        state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+        substate: APPOINTMENT_UNKNOWN_SUBSTATES.NETWORK_OR_SERVER,
+        code: 'MALFORMED_RESPONSE',
+        message: UNCERTAIN_APPOINTMENT_MESSAGE,
+        replayed: parseReplayedHeader(headers),
+        isHistoricalReplay: false,
+        canCheckViaGet: true,
+        canRetryOriginal: false,
+        isPreWriteRejection: false,
+        wasRetryAttempt: Boolean(isRetryAttempt),
+      };
+    }
+
+    const replayed = parseReplayedHeader(headers);
+    const isHistoricalReplay = replayed === true;
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.CONFIRMED_SUCCESS,
+      substate: null,
+      code: null,
+      replayed,
+      isHistoricalReplay,
+      authoritativeAppointment: data,
+      message:
+        action === APPOINTMENT_MUTATION_ACTIONS.CANCEL
+          ? `Appointment #${data.id} status is now ${data.status}.`
+          : `Appointment #${data.id} rescheduled to ${extractDateOnly(data.appointment_date)} at ${data.time_slot} (${data.status}).`,
+      canCheckViaGet: false,
+      canRetryOriginal: false,
+      isPreWriteRejection: false,
+      wasRetryAttempt: Boolean(isRetryAttempt),
+    };
+  }
+
+  const parsed = parseAppointmentErrorEnvelope(error);
+
+  if (parsed.isLocalContractError) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.CONFIRMED_REJECTION,
+      substate: null,
+      code: parsed.code,
+      message: parsed.message,
+      retryAfterSeconds: null,
+      canCheckViaGet: false,
+      canRetryOriginal: false,
+      isPreWriteRejection: true,
+      wasRetryAttempt: Boolean(isRetryAttempt),
+      refreshAppointments: false,
+      refreshAvailability: false,
+      clearSelectedSlot: false,
+    };
+  }
+
+  if (parsed.status === 401) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.AUTH_ERROR,
+      code: 'UNAUTHORIZED',
+      message: 'Your session has expired. Sign in again to verify or retry this appointment update.',
+      retryAfterSeconds: null,
+      canCheckViaGet: true,
+      canRetryOriginal: false,
+      isPreWriteRejection: !isRetryAttempt,
+      preserveMetadataOnAuthError: Boolean(isRetryAttempt),
+      wasRetryAttempt: Boolean(isRetryAttempt),
+      refreshAppointments: false,
+      refreshAvailability: false,
+      clearSelectedSlot: false,
+    };
+  }
+
+  if (parsed.status === 409 && parsed.code === 'OPERATION_IN_PROGRESS') {
+    const waitSeconds = parsed.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.WAITING_COMPLETION,
+      code: 'OPERATION_IN_PROGRESS',
+      message: `Your appointment request is still processing on the server. Checking status again in ${waitSeconds}s.`,
+      retryAfterSeconds: waitSeconds,
+      canCheckViaGet: true,
+      canRetryOriginal: true,
+      isPreWriteRejection: false,
+      wasRetryAttempt: Boolean(isRetryAttempt),
+      refreshAppointments: false,
+      refreshAvailability: false,
+      clearSelectedSlot: false,
+    };
+  }
+
+  if (parsed.status === 409 && parsed.code === 'IDEMPOTENCY_KEY_REUSED') {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.CONTRACT_BLOCKED,
+      code: 'IDEMPOTENCY_KEY_REUSED',
+      message:
+        'This operation key belongs to a different appointment request. Your new selection was not applied; check the existing operation status.',
+      retryAfterSeconds: null,
+      canCheckViaGet: true,
+      canRetryOriginal: false,
+      isPreWriteRejection: false,
+      wasRetryAttempt: Boolean(isRetryAttempt),
+      refreshAppointments: false,
+      refreshAvailability: false,
+      clearSelectedSlot: false,
+    };
+  }
+
+  if (parsed.status === 503 && parsed.code === 'IDEMPOTENCY_HISTORICAL_KEY_UNAVAILABLE') {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE,
+      code: 'IDEMPOTENCY_HISTORICAL_KEY_UNAVAILABLE',
+      message:
+        'Your original appointment request already completed, but replay key verification is unavailable. Check operation status or refresh your appointments.',
+      retryAfterSeconds: null,
+      canCheckViaGet: true,
+      canRetryOriginal: false,
+      isPreWriteRejection: false,
+      wasRetryAttempt: Boolean(isRetryAttempt),
+      refreshAppointments: false,
+      refreshAvailability: false,
+      clearSelectedSlot: false,
+    };
+  }
+
+  if (parsed.status === 503 && COMMITTED_UNRECOVERABLE_CODES.has(parsed.code)) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE,
+      code: parsed.code,
+      message:
+        'Your original appointment request already completed on the server, but its saved confirmation cannot currently be read. Refresh appointments to verify current status.',
+      retryAfterSeconds: null,
+      canCheckViaGet: false,
+      canRetryOriginal: false,
+      isPreWriteRejection: false,
+      wasRetryAttempt: Boolean(isRetryAttempt),
+      refreshAppointments: true,
+      refreshAvailability: false,
+      clearSelectedSlot: false,
+    };
+  }
+
+  if (parsed.status === 503 && parsed.code === 'IDEMPOTENCY_CONFIG_UNAVAILABLE') {
+    if (isRetryAttempt) {
+      return {
+        state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+        substate: APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE,
+        code: 'IDEMPOTENCY_CONFIG_UNAVAILABLE',
+        message:
+          'Idempotency verification is temporarily unavailable for retry, so your earlier request may already have completed. Check operation status before submitting a new change.',
+        retryAfterSeconds: null,
+        canCheckViaGet: true,
+        canRetryOriginal: false,
+        isPreWriteRejection: false,
+        wasRetryAttempt: true,
+        refreshAppointments: false,
+        refreshAvailability: false,
+        clearSelectedSlot: false,
+      };
+    }
+
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.CONFIRMED_REJECTION,
+      substate: null,
+      code: 'IDEMPOTENCY_CONFIG_UNAVAILABLE',
+      message:
+        parsed.message ||
+        'Idempotency protection is temporarily unavailable. Your appointment update was not submitted.',
+      retryAfterSeconds: null,
+      canCheckViaGet: false,
+      canRetryOriginal: false,
+      isPreWriteRejection: true,
+      wasRetryAttempt: false,
+      refreshAppointments: false,
+      refreshAvailability: false,
+      clearSelectedSlot: false,
+    };
+  }
+
+  if (
+    parsed.status === 400 ||
+    parsed.status === 403 ||
+    parsed.status === 404 ||
+    parsed.status === 409 ||
+    parsed.status === 422 ||
+    (parsed.status === 503 &&
+      (parsed.code === 'SCHEDULING_NOT_READY' || PRE_WRITE_CONTRACT_CODES.has(parsed.code)))
+  ) {
+    const legacy = classifyAppointmentMutationOutcome({
+      action,
+      expectedAppointmentId,
+      error,
+    });
+    const baseMessage = legacy.message || 'This appointment update was rejected.';
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.CONFIRMED_REJECTION,
+      substate: null,
+      code: legacy.code,
+      message: isRetryAttempt
+        ? `Following an earlier uncertain attempt, the server rejected this retry: ${baseMessage}`
+        : baseMessage,
+      retryAfterSeconds: null,
+      canCheckViaGet: false,
+      canRetryOriginal: false,
+      isPreWriteRejection: !isRetryAttempt,
+      wasRetryAttempt: Boolean(isRetryAttempt),
+      refreshAppointments: Boolean(legacy.refreshAppointments || isRetryAttempt),
+      refreshAvailability: Boolean(legacy.refreshAvailability),
+      clearSelectedSlot: Boolean(legacy.clearSelectedSlot),
+    };
+  }
+
+  return {
+    state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+    substate: APPOINTMENT_UNKNOWN_SUBSTATES.NETWORK_OR_SERVER,
+    code: parsed.code || (parsed.status ? `HTTP_${parsed.status}` : 'NETWORK_UNCERTAIN'),
+    message: UNCERTAIN_APPOINTMENT_MESSAGE,
+    retryAfterSeconds: null,
+    canCheckViaGet: true,
+    canRetryOriginal: true,
+    isPreWriteRejection: false,
+    wasRetryAttempt: Boolean(isRetryAttempt),
+    refreshAppointments: false,
+    refreshAvailability: false,
+    clearSelectedSlot: false,
+  };
+}
+
+/**
+ * Classifies GET /appointments/operations/{operation_type}/{key} reconciliation responses.
+ * Mandatory safety rules:
+ * - 404 NO_COMMITTED_RESULT stays UNKNOWN_OUTCOME (never RECONCILED_REJECTION).
+ * - 200 historical response snapshot requires GET /appointments/my verification before unlock.
+ */
+export function classifyKeyedAppointmentReconcileOutcome({
+  expectedAppointmentId,
+  expectedOperationType,
+  result,
+  error,
+}) {
+  if (!error && result) {
+    if (result.status === 202) {
+      const waitSeconds =
+        result.retryAfterSeconds ??
+        parseRetryAfterSeconds(result.headers, DEFAULT_RETRY_AFTER_SECONDS);
+      return {
+        state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+        substate: APPOINTMENT_UNKNOWN_SUBSTATES.WAITING_COMPLETION,
+        code: 'OPERATION_IN_PROGRESS',
+        retryAfterSeconds: waitSeconds,
+        message: `Your appointment update is still processing on the server. Check status again in ${waitSeconds}s.`,
+        canCheckViaGet: true,
+        historicalAppointment: null,
+        noCommittedResultObserved: false,
+        refreshAppointments: false,
+      };
+    }
+
+    const payload = result.data;
+    if (
+      result.status === 200 &&
+      payload &&
+      typeof payload === 'object' &&
+      !Array.isArray(payload) &&
+      payload.operation_type === expectedOperationType &&
+      payload.response_status === 200 &&
+      isValidAuthoritativeAppointmentResponse(payload.response, expectedAppointmentId)
+    ) {
+      return {
+        state: APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS,
+        substate: null,
+        code: null,
+        retryAfterSeconds: null,
+        message: 'Original appointment update result recovered from the server.',
+        canCheckViaGet: false,
+        historicalAppointment: payload.response,
+        noCommittedResultObserved: false,
+        refreshAppointments: true,
+      };
+    }
+
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE,
+      code: 'RESPONSE_UNAVAILABLE',
+      retryAfterSeconds: null,
+      message:
+        'Your original appointment request completed, but its saved confirmation could not be validated. Refresh appointments to inspect the current schedule.',
+      canCheckViaGet: false,
+      historicalAppointment: null,
+      noCommittedResultObserved: false,
+      refreshAppointments: true,
+    };
+  }
+
+  const parsed = parseAppointmentErrorEnvelope(error);
+
+  if (parsed.status === 401) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.AUTH_ERROR,
+      code: 'UNAUTHORIZED',
+      retryAfterSeconds: null,
+      message: 'Your session has expired. Sign in again to continue checking this operation.',
+      canCheckViaGet: true,
+      historicalAppointment: null,
+      noCommittedResultObserved: false,
+      refreshAppointments: false,
+    };
+  }
+
+  if (parsed.status === 403) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION,
+      substate: null,
+      code: parsed.code || 'PATIENT_REQUIRED',
+      retryAfterSeconds: null,
+      message:
+        parsed.message || 'You are not authorized to access this appointment operation.',
+      canCheckViaGet: false,
+      historicalAppointment: null,
+      noCommittedResultObserved: false,
+      refreshAppointments: true,
+    };
+  }
+
+  if (parsed.status === 404 && (parsed.code === 'NO_COMMITTED_RESULT' || !parsed.code)) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.NO_COMMITTED_RESULT,
+      code: 'NO_COMMITTED_RESULT',
+      retryAfterSeconds: null,
+      message:
+        'No committed result was found for this operation key yet. Your original request may not have reached the server, may have rolled back, or may still arrive.',
+      canCheckViaGet: true,
+      historicalAppointment: null,
+      noCommittedResultObserved: true,
+      refreshAppointments: true,
+    };
+  }
+
+  if (parsed.status === 503 && COMMITTED_UNRECOVERABLE_CODES.has(parsed.code)) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE,
+      code: parsed.code,
+      retryAfterSeconds: null,
+      message:
+        'Your original request completed on the server, but its saved confirmation cannot currently be displayed. Refresh appointments to verify current status.',
+      canCheckViaGet: false,
+      historicalAppointment: null,
+      noCommittedResultObserved: false,
+      refreshAppointments: true,
+    };
+  }
+
+  if (
+    parsed.status === 503 &&
+    (parsed.code === 'IDEMPOTENCY_HISTORICAL_KEY_UNAVAILABLE' ||
+      parsed.code === 'IDEMPOTENCY_CONFIG_UNAVAILABLE')
+  ) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+      substate: APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE,
+      code: parsed.code,
+      retryAfterSeconds: null,
+      message:
+        parsed.message ||
+        'Operation recovery is temporarily unavailable. Check status again or refresh appointments.',
+      canCheckViaGet: true,
+      historicalAppointment: null,
+      noCommittedResultObserved: false,
+      refreshAppointments: false,
+    };
+  }
+
+  if (parsed.status === 400 || parsed.isLocalContractError) {
+    return {
+      state: APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION,
+      substate: null,
+      code: parsed.code || 'HTTP_400',
+      retryAfterSeconds: null,
+      message: parsed.message || 'Unable to look up this appointment operation.',
+      canCheckViaGet: false,
+      historicalAppointment: null,
+      noCommittedResultObserved: false,
+      refreshAppointments: false,
+    };
+  }
+
+  return {
+    state: APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME,
+    substate: APPOINTMENT_UNKNOWN_SUBSTATES.NETWORK_OR_SERVER,
+    code: parsed.code || 'RECONCILE_NETWORK_ERROR',
+    retryAfterSeconds: null,
+    message:
+      'Could not reach the server to check operation status. Your pending operation metadata was preserved.',
+    canCheckViaGet: true,
+    historicalAppointment: null,
+    noCommittedResultObserved: false,
+    refreshAppointments: false,
+  };
+}
+
+export function canRetryAppointmentOperation(
+  operation,
+  { accountScopeId, now = Date.now() } = {}
+) {
+  if (!operation || typeof operation !== 'object') return false;
+  if (typeof accountScopeId !== 'string' || !accountScopeId || operation.accountScopeId !== accountScopeId) {
+    return false;
+  }
+  if (!operation.originalPayload || typeof operation.originalPayload !== 'object') {
+    return false;
+  }
+  if (operation.state !== APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME) {
+    return false;
+  }
+  if (
+    operation.substate !== APPOINTMENT_UNKNOWN_SUBSTATES.NETWORK_OR_SERVER &&
+    operation.substate !== APPOINTMENT_UNKNOWN_SUBSTATES.WAITING_COMPLETION
+  ) {
+    return false;
+  }
+  if (
+    operation.substate === APPOINTMENT_UNKNOWN_SUBSTATES.WAITING_COMPLETION &&
+    operation.nextCheckAt &&
+    now < operation.nextCheckAt
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function canCheckAppointmentOperationStatus(
+  operation,
+  { accountScopeId, now = Date.now(), automatic = false } = {}
+) {
+  if (!operation || typeof operation !== 'object') return false;
+  if (typeof accountScopeId !== 'string' || !accountScopeId || operation.accountScopeId !== accountScopeId) {
+    return false;
+  }
+  if (
+    operation.state === APPOINTMENT_RECOVERY_STATES.SUBMITTING ||
+    operation.state === APPOINTMENT_RECOVERY_STATES.RECONCILING
+  ) {
+    return false;
+  }
+  if (
+    operation.state === APPOINTMENT_RECOVERY_STATES.CONFIRMED_REJECTION ||
+    operation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION
+  ) {
+    return false;
+  }
+  if (
+    (operation.state === APPOINTMENT_RECOVERY_STATES.CONFIRMED_SUCCESS ||
+      operation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS) &&
+    !operation.needsAuthoritativeRefresh
+  ) {
+    return false;
+  }
+  if (operation.state === APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME) {
+    if (operation.substate === APPOINTMENT_UNKNOWN_SUBSTATES.AUTH_ERROR) {
+      return false;
+    }
+    if (operation.canCheckViaGet === false && !operation.needsAuthoritativeRefresh) {
+      return false;
+    }
+  }
+  if (automatic) {
+    if (
+      operation.state !== APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME ||
+      operation.substate !== APPOINTMENT_UNKNOWN_SUBSTATES.WAITING_COMPLETION
+    ) {
+      return false;
+    }
+    const autoAttempts = operation.autoReconciliationAttempts ?? 0;
+    const maxAttempts =
+      operation.maxAutoReconciliationAttempts ?? MAX_AUTO_RECONCILIATION_ATTEMPTS;
+    if (autoAttempts >= maxAttempts) {
+      return false;
+    }
+  }
+  if (operation.nextCheckAt && now < operation.nextCheckAt) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Evaluates a refreshed GET /appointments/my snapshot against an unresolved unkeyed mutation.
  */
 export function evaluateRefreshedAppointmentOutcome(unresolvedOutcome, appointmentsList) {
   if (!unresolvedOutcome || !Array.isArray(appointmentsList)) {
@@ -638,7 +1298,6 @@ export function applyAuthoritativeAppointmentUpdate(appointments, authoritativeR
       appointment_date: authoritativeRow.appointment_date,
       time_slot: authoritativeRow.time_slot,
       status: authoritativeRow.status,
-      // Fail closed until GET /appointments/my returns authoritative eligibility flags.
       can_cancel: false,
       can_reschedule: false,
       eligibility_reason:

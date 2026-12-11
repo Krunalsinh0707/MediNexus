@@ -1622,3 +1622,32 @@ test('late WebSocket disposal on timeout, abort, throwing close, delayed close/e
     process.off('unhandledRejection', onUnhandled);
   }
 });
+
+test('INT-001B controller supports opt-in --require-keyed matching for BE-008 without breaking default unkeyed mode', () => {
+  const unkeyedCfg = parseArguments(baseArgs());
+  assert.equal(unkeyedCfg.requireKeyed, false);
+  assert.equal(responseMatches(pausedEvent(), unkeyedCfg), true);
+
+  const keyedCfg = parseArguments([...baseArgs(), '--require-keyed']);
+  assert.equal(keyedCfg.requireKeyed, true);
+  assert.equal(responseMatches(pausedEvent(), keyedCfg), false);
+
+  const validKeyedEvent = pausedEvent();
+  validKeyedEvent.request.headers['Idempotency-Key'] = '9fcb2a8e-6b87-4f54-a76f-c7d1eb5bd141';
+  validKeyedEvent.responseHeaders = [
+    { name: 'Content-Type', value: 'application/json' },
+    { name: 'Idempotency-Replayed', value: 'false' },
+    { name: 'Cache-Control', value: 'no-store' },
+  ];
+  assert.equal(responseMatches(validKeyedEvent, keyedCfg), true);
+
+  const replayedEvent = {
+    ...validKeyedEvent,
+    responseHeaders: [
+      { name: 'Content-Type', value: 'application/json' },
+      { name: 'Idempotency-Replayed', value: 'true' },
+      { name: 'Cache-Control', value: 'no-store' },
+    ],
+  };
+  assert.equal(responseMatches(replayedEvent, keyedCfg), false);
+});

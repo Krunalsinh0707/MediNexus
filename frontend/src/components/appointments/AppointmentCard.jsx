@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -6,15 +6,22 @@ import {
   Clock,
   Info,
   RefreshCw,
+  RotateCcw,
   XCircle,
 } from 'lucide-react';
 import {
   APPOINTMENT_MUTATION_ACTIONS,
+  APPOINTMENT_RECOVERY_STATES,
+  APPOINTMENT_UNKNOWN_SUBSTATES,
+  MAX_AUTO_RECONCILIATION_ATTEMPTS,
   UNRESOLVED_PHASES,
+  canCheckAppointmentOperationStatus,
+  canRetryAppointmentOperation,
   deriveAppointmentEligibility,
   formatAppointmentDateDisplay,
   formatDoctorDisplayName,
 } from '../../pages/patient/appointmentManagementModel';
+import { isAppointmentOperationMetadataAged } from '../../pages/patient/appointmentOperationStorage';
 
 function statusBadgeClasses(status) {
   switch (status) {
@@ -35,20 +42,69 @@ function statusBadgeClasses(status) {
   }
 }
 
+function getRecoveryHeading(recoveryOperation) {
+  if (!recoveryOperation) return '';
+  if (recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS) {
+    return recoveryOperation.needsAuthoritativeRefresh
+      ? 'Original result recovered — verify current list'
+      : 'Original appointment update recovered';
+  }
+  if (recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION) {
+    return 'Operation lookup denied';
+  }
+  switch (recoveryOperation.substate) {
+    case APPOINTMENT_UNKNOWN_SUBSTATES.WAITING_COMPLETION:
+      return 'Update still processing on server';
+    case APPOINTMENT_UNKNOWN_SUBSTATES.NO_COMMITTED_RESULT:
+      return 'No committed result observed yet';
+    case APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE:
+      return 'Operation recovery unavailable';
+    case APPOINTMENT_UNKNOWN_SUBSTATES.CONTRACT_BLOCKED:
+      return 'Operation key conflict';
+    case APPOINTMENT_UNKNOWN_SUBSTATES.AUTH_ERROR:
+      return 'Session expired during appointment update';
+    default:
+      return 'Appointment update outcome uncertain';
+  }
+}
+
 const AppointmentCard = ({
   appointment,
+  accountScopeId = null,
   inFlightAction = null,
   unresolvedOutcome = null,
+  recoveryOperation = null,
   isCheckingStatus = false,
   onOpenCancel,
   onOpenReschedule,
   onCheckStatus,
+  onRetryOperation,
   onDismissUnresolved,
+  onDismissOperation,
 }) => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const nextCheckAt = recoveryOperation?.nextCheckAt;
+    if (!nextCheckAt) return undefined;
+    if (nextCheckAt <= Date.now()) return undefined;
+
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= nextCheckAt) {
+        clearInterval(timer);
+      }
+    }, 500);
+
+    return () => clearInterval(timer);
+  }, [recoveryOperation?.nextCheckAt]);
+
   const underlyingEligibility = deriveAppointmentEligibility(appointment);
   const eligibility = deriveAppointmentEligibility(appointment, {
     isMutationInFlight: Boolean(inFlightAction),
     unresolvedOutcome,
+    recoveryOperation,
   });
 
   const showActionButtons =
@@ -69,6 +125,63 @@ const AppointmentCard = ({
     unresolvedOutcome?.action === APPOINTMENT_MUTATION_ACTIONS.CANCEL &&
     !underlyingEligibility.canCancel &&
     !underlyingEligibility.canReschedule;
+
+  const showKeyedRecoveryInFlight = Boolean(
+    recoveryOperation &&
+      (recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.SUBMITTING ||
+        recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.RECONCILING)
+  );
+
+  const showKeyedRecoveryPanel = Boolean(
+    recoveryOperation &&
+      (recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME ||
+        recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS ||
+        recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION)
+  );
+
+  const remainingWaitSeconds =
+    recoveryOperation?.nextCheckAt && recoveryOperation.nextCheckAt > nowMs
+      ? Math.ceil((recoveryOperation.nextCheckAt - nowMs) / 1000)
+      : 0;
+
+  const canCheckRecovery = recoveryOperation
+    ? canCheckAppointmentOperationStatus(recoveryOperation, {
+        accountScopeId,
+        now: nowMs,
+      })
+    : false;
+
+  const canRetryRecovery = recoveryOperation
+    ? canRetryAppointmentOperation(recoveryOperation, {
+        accountScopeId,
+        now: nowMs,
+      }) && typeof onRetryOperation === 'function'
+    : false;
+
+  const canDismissRecovery = Boolean(
+    recoveryOperation &&
+      typeof onDismissOperation === 'function' &&
+      ((recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS &&
+        !recoveryOperation.needsAuthoritativeRefresh) ||
+        recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION ||
+        (recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME &&
+          (recoveryOperation.noCommittedResultObserved === true ||
+            recoveryOperation.substate === APPOINTMENT_UNKNOWN_SUBSTATES.CONTRACT_BLOCKED ||
+            (recoveryOperation.substate ===
+              APPOINTMENT_UNKNOWN_SUBSTATES.RECOVERY_UNAVAILABLE &&
+              recoveryOperation.canCheckViaGet === false &&
+              !recoveryOperation.needsAuthoritativeRefresh))))
+  );
+
+  const isAgedRecovery = Boolean(
+    recoveryOperation &&
+      (recoveryOperation.isAged ||
+        isAppointmentOperationMetadataAged(recoveryOperation, nowMs))
+  );
+
+  const isReconciledSuccessReady =
+    recoveryOperation?.state === APPOINTMENT_RECOVERY_STATES.RECONCILED_SUCCESS &&
+    !recoveryOperation?.needsAuthoritativeRefresh;
 
   return (
     <article
@@ -144,7 +257,7 @@ const AppointmentCard = ({
       </div>
 
       {/* In-flight status indicator (remains visible even if dialog was hidden) */}
-      {inFlightAction && (
+      {(inFlightAction || showKeyedRecoveryInFlight) && (
         <div
           role="status"
           aria-live="polite"
@@ -152,16 +265,113 @@ const AppointmentCard = ({
         >
           <RefreshCw size={14} className="animate-spin text-cyan-700 shrink-0" />
           <span>
-            {inFlightAction === APPOINTMENT_MUTATION_ACTIONS.CANCEL
+            {recoveryOperation?.state === APPOINTMENT_RECOVERY_STATES.RECONCILING
+              ? 'Checking server status for your pending appointment operation...'
+              : (inFlightAction || recoveryOperation?.action) ===
+                APPOINTMENT_MUTATION_ACTIONS.CANCEL
               ? 'Cancellation request is in progress on the server.'
               : 'Reschedule request is in progress on the server.'}{' '}
-            Do not refresh or close the browser before completion.
+            Do not close this tab before completion.
           </span>
         </div>
       )}
 
-      {/* Uncertain-outcome recovery panel */}
-      {unresolvedOutcome && (
+      {/* Keyed BE-008/FE-008 recovery panel */}
+      {showKeyedRecoveryPanel && (
+        <div
+          role={isReconciledSuccessReady ? 'status' : 'alert'}
+          aria-live={isReconciledSuccessReady ? 'polite' : 'assertive'}
+          className={`p-3.5 rounded-xl border text-xs space-y-2.5 ${
+            isReconciledSuccessReady
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+              : 'bg-amber-50 border-amber-300 text-amber-950'
+          }`}
+        >
+          <div className="flex items-start gap-2">
+            {isReconciledSuccessReady ? (
+              <CheckCircle2 size={15} className="text-emerald-700 shrink-0 mt-0.5" />
+            ) : (
+              <AlertTriangle size={15} className="text-amber-700 shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-1 flex-1">
+              <p className="font-bold">{getRecoveryHeading(recoveryOperation)}</p>
+              <p className="leading-relaxed">{recoveryOperation.message}</p>
+              {isAgedRecovery && (
+                <p className="text-[11px] text-amber-900/90 font-medium">
+                  Notice: This pending operation is over 24 hours old. Age alone does not establish failure; check status before taking new action.
+                </p>
+              )}
+              {recoveryOperation.storagePersisted === false && (
+                <p className="text-[11px] text-rose-800 font-medium">
+                  Browser storage is unavailable on this session, so recovery tracking will not survive a page reload.
+                </p>
+              )}
+              {recoveryOperation.substate === APPOINTMENT_UNKNOWN_SUBSTATES.WAITING_COMPLETION &&
+                (recoveryOperation.autoReconciliationAttempts ?? 0) >=
+                  (recoveryOperation.maxAutoReconciliationAttempts ??
+                    MAX_AUTO_RECONCILIATION_ATTEMPTS) && (
+                  <p className="text-[11px] text-amber-900/85">
+                    Automatic status checks paused after {MAX_AUTO_RECONCILIATION_ATTEMPTS} attempts. Use Check appointment status manually when ready.
+                  </p>
+                )}
+              {recoveryOperation.state === APPOINTMENT_RECOVERY_STATES.UNKNOWN_OUTCOME && (
+                <p className="text-[11px] text-amber-900/80">
+                  Recovery tracking is scoped to this browser tab and does not coordinate across separate tabs.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(canCheckRecovery || remainingWaitSeconds > 0) &&
+              recoveryOperation.state !== APPOINTMENT_RECOVERY_STATES.RECONCILED_REJECTION &&
+              !isReconciledSuccessReady && (
+                <button
+                  type="button"
+                  onClick={() => onCheckStatus(appointment.id)}
+                  disabled={!canCheckRecovery || isCheckingStatus}
+                  className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold transition-colors inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw size={12} className={isCheckingStatus ? 'animate-spin' : ''} />
+                  <span>
+                    {isCheckingStatus
+                      ? 'Checking status...'
+                      : recoveryOperation.needsAuthoritativeRefresh
+                      ? 'Verify current status'
+                      : remainingWaitSeconds > 0
+                      ? `Check status (${remainingWaitSeconds}s)`
+                      : 'Check appointment status'}
+                  </span>
+                </button>
+              )}
+
+            {canRetryRecovery && (
+              <button
+                type="button"
+                onClick={() => onRetryOperation(appointment.id)}
+                disabled={Boolean(inFlightAction) || isCheckingStatus}
+                className="px-3 py-1.5 rounded-lg border border-amber-400 bg-white hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed text-amber-950 font-semibold transition-colors inline-flex items-center gap-1.5"
+              >
+                <RotateCcw size={12} />
+                <span>Retry original request</span>
+              </button>
+            )}
+
+            {canDismissRecovery && (
+              <button
+                type="button"
+                onClick={() => onDismissOperation(appointment.id)}
+                className="px-2.5 py-1.5 rounded-lg hover:bg-black/5 font-semibold transition-colors"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Unkeyed FE-002A uncertain-outcome recovery panel (when BE-008 keyed mode is disabled) */}
+      {!showKeyedRecoveryPanel && unresolvedOutcome && (
         <div
           role={isMatchedUnresolved && !isMatchedWithPausedActions ? 'status' : 'alert'}
           aria-live={isMatchedUnresolved && !isMatchedWithPausedActions ? 'polite' : 'assertive'}
@@ -235,12 +445,16 @@ const AppointmentCard = ({
       )}
 
       {/* Unavailable / eligibility explanation */}
-      {!inFlightAction && !unresolvedOutcome && eligibility.reasonText && (
-        <p className="text-xs text-slate-500 flex items-start gap-1.5">
-          <Info size={13} className="text-slate-400 shrink-0 mt-0.5" />
-          <span>{eligibility.reasonText}</span>
-        </p>
-      )}
+      {!inFlightAction &&
+        !showKeyedRecoveryInFlight &&
+        !showKeyedRecoveryPanel &&
+        !unresolvedOutcome &&
+        eligibility.reasonText && (
+          <p className="text-xs text-slate-500 flex items-start gap-1.5">
+            <Info size={13} className="text-slate-400 shrink-0 mt-0.5" />
+            <span>{eligibility.reasonText}</span>
+          </p>
+        )}
     </article>
   );
 };
