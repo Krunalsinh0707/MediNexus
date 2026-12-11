@@ -1,5 +1,7 @@
 # Remaining tasks
 
+FE-ML-001 (2026-12-09): Frontend Research ML Workspace (`UNIT_VERIFIED` offline on `feature/frontend-research-ml`). Remaining: Codex backend implementation of `GET /ml/research/status`, `POST /ml/research/heart`, `POST /ml/research/diabetes`, SHA-256 + `scikit-learn==1.6.1` fail-closed loader, and verified `/admin/models` metadata reporting; then browser E2E verification once backend endpoints are active.
+
 ## QA-BATCH-03A — Medical report, OCR, and PDF frontend integration (`feature/frontend-report-workflow`)
 
 - **Priority / owner / status:** P0 / Antigravity (frontend reconciled on `development/codespaces-baseline` `2c70825`) + Codex (backend handoff pending) / `UNIT_VERIFIED` offline (2026-12-09; live integration `NOT_VERIFIED`).

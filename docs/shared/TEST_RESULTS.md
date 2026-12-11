@@ -1,5 +1,14 @@
 # Test and verification register
 
+## FE-ML-001 — 2026-12-09 (feature/frontend-research-ml)
+
+- Verified `D:\PROJECTS\MediNexus-ML\medinexus_ml_integration_package.zip` SHA-256 (`898C70AFED1D9FB62A274ADC6730A780E47040E413A51E68EBF8117AB5C33F3F`) and branched `feature/frontend-research-ml` directly from `2c708255acbce08d0f4f9ab1b427532ee8fe4f00` without touching `feature/frontend-report-workflow` (`7435247f9814cda7386a37104144ee2bc42a11d8`).
+- `npm.cmd run test:research-ml` (`node --test src/researchMl/researchMl.test.js`): **9 passed, 0 failed, 0 skipped**.
+- Full frontend source test run (`node --test --experimental-test-isolation=none` across all `frontend/src/**/*.test.js`): **133 passed, 0 failed, 0 skipped**.
+- Targeted ESLint (`npx.cmd eslint` across all 11 new/modified JS/JSX files excluding `App.jsx`): **0 errors, 0 warnings**; `App.jsx` reports only the pre-existing `App.jsx:60` `react-refresh/only-export-components` error on `useLayout`.
+- Vite production build (`npm.cmd run build`): **3,164 modules transformed, built in 8.63s, exit 0** (existing `>500 kB` chunk advisory only).
+- `git diff --check`: **exit 0**. Live backend inference, database, and browser runtime remain `NOT_VERIFIED` pending Codex backend implementation.
+
 ## QA-BATCH-03A / GIT-SYNC-003A — 2026-12-09 (`feature/frontend-report-workflow` on `2c70825`)
 
 - Cloned `development/codespaces-baseline` (`2c708255acbce08d0f4f9ab1b427532ee8fe4f00`, tree `9747e15b8a94f4da2c60a766232f24f7e3c21c9d`) cleanly to `D:\PROJECTS\MediNexus-Development`, configured repo-local `http.sslBackend=openssl` and `http.sslVerify=true`, and verified `qa-batch-03a-change-package-20261209.zip` SHA-256 `a5e7318b87e0332bc66d9c33a089e40d8a4f88c77b466bfc23bd50ab6ae2206d`.

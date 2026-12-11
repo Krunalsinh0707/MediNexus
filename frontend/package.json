@@ -19,6 +19,7 @@
     "test:insurance": "node --test src/pages/insuranceUi.test.js",
     "test:inventory": "node --test src/pages/inventoryUi.test.js",
     "test:workforce": "node --test src/pages/workforceUi.test.js",
+    "test:research-ml": "node --test src/researchMl/researchMl.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
