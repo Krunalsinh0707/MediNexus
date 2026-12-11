@@ -13,6 +13,7 @@ export const INTEGRATION_PACKAGE_PROVENANCE = Object.freeze({
   clinicalStatus: 'research_only_not_clinically_validated',
   requiredInferenceDependencies: Object.freeze({
     python_trained: '3.13.18',
+    python_worker_minor: '3.13',
     numpy: '2.1.3',
     pandas: '2.3.3',
     scipy: '1.16.3',
@@ -25,12 +26,42 @@ export const RESEARCH_ML_BOUNDARY_DEFAULTS = Object.freeze({
   backendInferenceImplemented: false,
   statusEndpointImplemented: false,
   requiredEnvFlags: Object.freeze([
-    'HMS_ENABLE_RESEARCH_ML_INFERENCE=true',
-    'HMS_RESEARCH_ML_HEART_ENABLED=true / HMS_RESEARCH_ML_DIABETES_ENABLED=true',
+    'VITE_ENABLE_RESEARCH_ML_INTEGRATION=true (frontend opt-in; defaults to false)',
+    'HMS_ENABLE_RESEARCH_ML_INFERENCE=true (backend runtime opt-in; defaults to false)',
+    'HMS_RESEARCH_ML_ARTIFACT_ROOT=/private/medinexus-research-ml/artifacts',
+    'HMS_RESEARCH_ML_PYTHON=/private/medinexus-research-ml/inference-env/bin/python (isolated Python 3.13)',
   ]),
   researchDisclaimer:
     'RESEARCH PROTOTYPE ONLY. Not clinically validated for screening, diagnosis, reassurance, or treatment decisions. Research outputs are never automatically saved to patient clinical records.',
 });
+
+export function resolveResearchMlCapabilities(overrides = null) {
+  const envEnabled =
+    typeof import.meta !== 'undefined' &&
+    import.meta.env?.VITE_ENABLE_RESEARCH_ML_INTEGRATION === 'true';
+
+  const base = envEnabled
+    ? { statusEndpointImplemented: true, backendInferenceImplemented: true }
+    : {
+        statusEndpointImplemented: RESEARCH_ML_BOUNDARY_DEFAULTS.statusEndpointImplemented,
+        backendInferenceImplemented: RESEARCH_ML_BOUNDARY_DEFAULTS.backendInferenceImplemented,
+      };
+
+  if (!overrides || typeof overrides !== 'object') {
+    return Object.freeze({ ...base });
+  }
+
+  return Object.freeze({
+    statusEndpointImplemented:
+      typeof overrides.statusEndpointImplemented === 'boolean'
+        ? overrides.statusEndpointImplemented
+        : base.statusEndpointImplemented,
+    backendInferenceImplemented:
+      typeof overrides.backendInferenceImplemented === 'boolean'
+        ? overrides.backendInferenceImplemented
+        : base.backendInferenceImplemented,
+  });
+}
 
 export const VERIFIED_RESEARCH_MODELS = Object.freeze({
   heart: Object.freeze({
@@ -314,7 +345,7 @@ export const VERIFIED_RESEARCH_MODELS = Object.freeze({
       'Replacing clinician review or physical examination',
     ]),
     targetSummary:
-      'Trained on 5-year diabetes mellitus onset labels within the 1988 NIDDK Pima female cohort (age >= 21, n=768). Exhibits 50.0% held-out recall (half of positives missed) and has zero validated generalizability outside that cohort — do not claim general future disease onset prediction or clinical reassurance.',
+      'Binary diabetes dataset class in the restricted 1988 NIDDK Pima female source cohort (age >= 21, n=768); no verified prediction horizon. Exhibits 50.0% held-out recall (half of positives missed) and has zero validated generalizability outside that cohort — do not claim general future disease onset prediction or clinical reassurance.',
     outputLabel: 'Restricted-Cohort Diabetes Research Score (50% Held-Out Recall)',
     blood_pressure_contract_warning:
       'Requires DIASTOLIC blood pressure (mmHg). Never reuse historical PatientReport.blood_pressure values that may represent systolic readings.',
@@ -346,10 +377,13 @@ export const VERIFIED_RESEARCH_MODELS = Object.freeze({
       'Omits Pregnancies column to align with MediNexus PatientReport schema.',
       'Substantial missingness in insulin and skin_thickness; internal holdout split only, NOT clinically validated.',
       'Held-out recall is 50.0% (27/54 positives detected, 27 missed); negative scores do not provide clinical reassurance.',
+      'No external clinical validation; limited generalizability. No ethnicity is collected or inferred.',
+      'No verified multi-year onset horizon is established by original source documentation.',
     ]),
     target: Object.freeze({
       name: 'target',
-      definition: '5-year diabetes mellitus onset (binary) in NIDDK Pima female cohort',
+      definition:
+        'Binary diabetes dataset class in the restricted NIDDK Pima source cohort; no verified prediction horizon.',
     }),
     features: Object.freeze([
       Object.freeze({

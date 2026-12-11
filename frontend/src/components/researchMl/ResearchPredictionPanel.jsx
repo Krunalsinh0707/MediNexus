@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Cpu, Lock, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Cpu, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { VERIFIED_RESEARCH_MODELS } from '../../researchMl/verifiedResearchModels.js';
 
 export default function ResearchPredictionPanel({
@@ -8,6 +8,7 @@ export default function ResearchPredictionPanel({
   submitting,
   predictionError,
   predictionResult,
+  onRetryPrediction,
 }) {
   const model = VERIFIED_RESEARCH_MODELS[modelSlug];
   if (!model) return null;
@@ -35,16 +36,28 @@ export default function ResearchPredictionPanel({
           aria-busy="true"
           className="rounded-xl border border-teal-200 bg-teal-50/70 p-4 text-xs font-semibold text-teal-900"
         >
-          Executing research inference against verified backend model artifact...
+          Executing research inference against verified backend model artifact in isolated Python 3.13 worker...
         </div>
       )}
 
       {predictionError && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 space-y-1">
-          <p className="font-extrabold flex items-center gap-1.5">
-            <AlertTriangle size={15} className="shrink-0" />
-            <span>Inference Blocked / Failed</span>
-          </p>
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-extrabold flex items-center gap-1.5">
+              <AlertTriangle size={15} className="shrink-0" />
+              <span>Inference Blocked / Failed</span>
+            </p>
+            {availability?.canRunInference && !submitting && onRetryPrediction && (
+              <button
+                type="button"
+                onClick={onRetryPrediction}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-rose-300 text-rose-800 font-bold hover:bg-rose-100"
+              >
+                <RefreshCw size={12} />
+                <span>Retry Prediction</span>
+              </button>
+            )}
+          </div>
           <p>{predictionError}</p>
         </div>
       )}
@@ -56,13 +69,14 @@ export default function ResearchPredictionPanel({
             <span>
               {availability?.canRunInference
                 ? 'No inference executed yet'
-                : 'Backend Research Inference Unavailable / Disabled'}
+                : 'Research Inference Unavailable / Disabled'}
             </span>
           </div>
           <p className="leading-relaxed">
             {availability?.canRunInference
               ? 'Complete the validated input schema and click Run Research Prediction to request a server-computed research score.'
-              : 'Inference controls remain disabled until Codex deploys the gated backend endpoints (/ml/research/heart, /ml/research/diabetes), artifact SHA-256 verification, and scikit-learn 1.6.1 runtime lock. No simulated probabilities or placeholder predictions are generated.'}
+              : availability?.statusMessage ||
+                'Inference controls remain disabled until explicit integration opt-in and backend status readiness are verified. No simulated probabilities or placeholder predictions are generated.'}
           </p>
         </div>
       )}
@@ -97,26 +111,34 @@ export default function ResearchPredictionPanel({
 
             <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
               <span className="block text-[10px] font-bold uppercase text-slate-500">
-                Record Persistence
+                Record Persistence &amp; Validation
               </span>
               <span className="block text-sm font-black text-slate-900 mt-1">
                 Not Saved to Patient Chart
               </span>
               <span className="block text-[11px] text-slate-500">
-                Requires clinician review: {predictionResult.requires_doctor_review ? 'Yes' : 'No'}
+                Doctor review required: {predictionResult.requires_doctor_review ? 'Yes' : 'No'} • Clinically validated:{' '}
+                {predictionResult.clinically_validated ? 'Yes' : 'No'}
               </span>
             </div>
           </div>
 
-          <div className="text-xs text-slate-700 space-y-1.5 bg-slate-50 rounded-xl p-4 border border-slate-200">
+          <div className="text-xs text-slate-700 space-y-2 bg-slate-50 rounded-xl p-4 border border-slate-200">
             <p>
               <strong>Target Semantics:</strong> {predictionResult.target_definition}
             </p>
             <p>
               <strong>Imputed Optional Features:</strong>{' '}
-              {predictionResult.imputed_optional_features.length > 0
-                ? predictionResult.imputed_optional_features.join(', ')
-                : 'None (all optional features provided)'}
+              {predictionResult.imputed_optional_features.length > 0 ? (
+                <span>
+                  <span className="font-bold text-amber-800">
+                    {predictionResult.imputed_optional_features.join(', ')}
+                  </span>{' '}
+                  (omitted/null inputs were imputed by the verified backend pipeline)
+                </span>
+              ) : (
+                'None (all optional features provided)'
+              )}
             </p>
             {predictionResult.artifact_sha256 && (
               <p className="font-mono text-[11px] text-slate-500 break-all">
@@ -124,6 +146,19 @@ export default function ResearchPredictionPanel({
               </p>
             )}
           </div>
+
+          {Array.isArray(predictionResult.limitations) && predictionResult.limitations.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                Backend Response Limitations
+              </p>
+              <ul className="space-y-1 text-xs text-slate-600 list-disc pl-4">
+                {predictionResult.limitations.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {modelSlug === 'diabetes' && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900 flex items-start gap-2">

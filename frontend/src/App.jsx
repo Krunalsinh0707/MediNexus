@@ -169,8 +169,11 @@ const ResearchWorkspaceRedirectRoute = () => {
   if (loading) return null;
   if (!user) return <Navigate to="/doctor/login" replace />;
   const role = (user.role || '').toLowerCase();
-  if (role === 'admin' || role === 'hospital_admin' || role === 'department_admin') {
+  if (role === 'admin' || role === 'hospital_admin') {
     return <Navigate to="/admin/research-ml" replace />;
+  }
+  if (role === 'department_admin') {
+    return <Navigate to="/admin" replace />;
   }
   if (role === 'doctor' || role === 'emergency_doctor') {
     return <Navigate to="/doctor/research-ml" replace />;

@@ -64,8 +64,9 @@ export default function ResearchModelForm({
           </p>
           <p className="leading-relaxed">
             <strong>Population Limitation:</strong> Trained exclusively on females of Pima Indian heritage aged &ge; 21
-            years (<code className="font-mono">n = 768</code>) with <strong>50.0% held-out recall</strong>. Do not
-            extrapolate to general populations or future disease onset risk.
+            years (<code className="font-mono">n = 768</code>) with <strong>50.0% held-out recall</strong> and no
+            established multi-year prediction horizon. Do not extrapolate to general populations or claim clinical
+            reassurance.
           </p>
         </div>
       )}
@@ -231,10 +232,11 @@ export default function ResearchModelForm({
             <button
               type="submit"
               disabled={isDisabledForInference}
+              aria-busy={submitting}
               title={
                 availability?.canRunInference
                   ? 'Run research inference'
-                  : 'Inference disabled until backend research API availability and authorization are verified'
+                  : 'Inference disabled until frontend opt-in and backend readiness are verified'
               }
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-extrabold disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed transition-colors"
             >
@@ -244,7 +246,7 @@ export default function ResearchModelForm({
                   ? 'Running Research Inference...'
                   : availability?.canRunInference
                   ? 'Run Research Prediction'
-                  : 'Run Research Prediction (Backend Unavailable)'}
+                  : 'Run Research Prediction (Unavailable)'}
               </span>
             </button>
           </div>

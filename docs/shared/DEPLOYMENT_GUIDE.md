@@ -1,5 +1,20 @@
 # Deployment and operations guide
 
+## INT-ML-001 / BE-ML-001 — Research ML isolated worker and artifact deployment requirements (2026-12-11)
+
+Research ML inference remains **disabled by default** in both frontend (`VITE_ENABLE_RESEARCH_ML_INTEGRATION` defaults off) and backend (`HMS_ENABLE_RESEARCH_ML_INFERENCE=false`). Backend Dockerfile/Compose were intentionally NOT modified in `INT-ML-001`; deployment requires explicit provisioning before any controlled research integration testing:
+
+1. **Protected external artifact provisioning (no artifacts in Git or public image layers):**
+   - Verify and extract the owner-approved transfer (`medinexus_ml_integration_package.zip`, `24,698` bytes, SHA-256 `898c70afed1d9fb62a274adc6730a780e47040e413a51e68ebf8117ab5c33f3f`) outside the repository using `python backend/scripts/provision_research_ml.py APPROVED_ZIP PRIVATE_NEW_DESTINATION`.
+   - Set `HMS_RESEARCH_ML_ARTIFACT_ROOT` to that absolute directory. Directory (`0700`) and files (`0600`) must be owned by the nonroot API runtime UID with no symlinks and no group/other writable ancestor directories.
+   - The artifact root must reside on a local filesystem supporting POSIX `fcntl.flock` and remain writable by the API UID so `.worker.lock` (`0600`) can enforce single-worker concurrency per host (read-only files are supported; a wholly read-only artifact root directory is not).
+2. **Isolated Python 3.13 worker environment (separate from backend Python 3.11 app env):**
+   - Create a private Python `3.13.x` venv (`python3.13 -m venv PRIVATE_ENV` with `pyvenv.cfg`, owner/root controlled, no group/other writable ancestors or symlinks) and install only `backend/requirements-research-inference.txt`: `numpy==2.1.3`, `pandas==2.3.3`, `scipy==1.16.3`, `scikit-learn==1.6.1`, `joblib==1.6.0` (verified with Python `3.13.8`; trained on `3.13.18`; other minor versions fail closed with `DEPENDENCY_INCOMPATIBILITY`).
+   - Set `HMS_RESEARCH_ML_PYTHON` to `<PRIVATE_ENV>/bin/python`. Container memory must accommodate the API process plus the worker's `2 GiB` `RLIMIT_AS` ceiling (and `15s` CPU / `20s` parent timeout).
+3. **Controlled activation:**
+   - Keep `HMS_ENABLE_RESEARCH_ML_INFERENCE=false` and `VITE_ENABLE_RESEARCH_ML_INTEGRATION` unset/false in normal deployments.
+   - For controlled integration testing only, enable `HMS_ENABLE_RESEARCH_ML_INFERENCE=true` on backend and build/serve frontend with `VITE_ENABLE_RESEARCH_ML_INTEGRATION=true`. Verify live container UID/permissions, `flock` contention (`503 WORKER_BUSY`), timeout reaping (`503 WORKER_TIMEOUT`), `GET /ml/research/status`, `GET /admin/models`, and synthetic `POST` flows before any authorization.
+
 ## BE-006B keyed chat deployment gate
 
 The new source head `d3e4f5a6b7c8` is not installed. Do not start the API against the old schema: authorize DB-003 to verify identity, protected backup, migration from `c0d1e2f3a4b5`, operation constraints/privileges and guarded fresh bootstrap before QA-009C. Keyed chat needs `HMS_CHAT_HMAC_ACTIVE_VERSION` and `HMS_CHAT_HMAC_KEYS_JSON` containing stable, cryptographically random base64 secrets of at least 32 bytes, separate from `SECRET_KEY`. Keep historical versions in a protected backup for as long as operation rows depend on them; loss makes replay fail closed. Use `HMS_CHAT_LLM_TIMEOUT_SECONDS` (bounded to 1–15, default 12) for provider calls; installed SDK behavior needs verification. No operation-row expiry is implemented; approve production retention and any hard-delete/tombstone workflow before release. Redact `/clinical-chat/operations/{operation_type}/{key}` paths in web/proxy access logs or disable those logs for this route; the application does not itself log keys. Never publish keys, digests, response snapshots or secrets.

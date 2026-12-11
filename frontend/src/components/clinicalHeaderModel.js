@@ -70,6 +70,7 @@ export function getRoleQuickLinks(roleRaw) {
       { label: 'Consultations & Triage', path: '/doctor/appointments', keywords: 'appointments schedule' },
       { label: 'Clinical Review Queue', path: '/doctor/reports', keywords: 'reports review ai' },
       { label: 'Clinical Chat Console', path: '/doctor/clinical-chat', keywords: 'messages chat' },
+      { label: 'Research ML (Prototype)', path: '/doctor/research-ml', keywords: 'research ml heart diabetes' },
       { label: 'Emergency Queue', path: '/emergency/queue', keywords: 'emergency triage' },
       { label: 'Inpatient Care', path: '/inpatient', keywords: 'wards beds adt' },
       { label: 'My Shifts', path: '/workforce', keywords: 'workforce shifts attendance' },
@@ -107,6 +108,7 @@ export function getRoleQuickLinks(roleRaw) {
       links.push(
         { label: 'Patient Registry', path: '/admin/registry', keywords: 'mrn register patient' },
         { label: 'Encounter Queue', path: '/admin/encounters', keywords: 'encounters checkin' },
+        { label: 'Research ML Workspace', path: '/admin/research-ml', keywords: 'research ml heart diabetes' },
         { label: 'Emergency Queue', path: '/emergency/queue', keywords: 'emergency' },
       );
     }

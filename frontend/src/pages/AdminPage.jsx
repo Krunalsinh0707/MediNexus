@@ -21,8 +21,10 @@ import {
   deriveAdminSummaryCounts,
   deriveRiskDistribution,
   formatAuditLogsCsv,
+  normalizeAdminModelEntry,
   normalizeRiskLevel,
 } from "./admin/adminViewModel";
+import { isResearchMlAuthorizedRole } from "../researchMl/researchMlViewModel";
 import { useDialogAccessibility } from "../components/appointments/modalFocusTrap";
 import "./admin.css";
 
@@ -144,6 +146,7 @@ const PatientHistoryModal = ({ patient, onClose }) => {
 const AdminSidebar = ({ alertCount = null, mobileOpen = false, onClose = () => {} }) => {
   const { user, logout } = useAuth();
   const canManagePatients = ["admin", "hospital_admin"].includes((user?.role || "").toLowerCase());
+  const canAccessResearchMl = isResearchMlAuthorizedRole(user?.role);
 
   const menuSections = [
     {
@@ -159,7 +162,7 @@ const AdminSidebar = ({ alertCount = null, mobileOpen = false, onClose = () => {
       label: "AI System",
       items: [
         { name: "Model Monitoring", icon: <Cpu size={18} />, path: "/admin/models" },
-        { name: "Research ML", icon: <FlaskConical size={18} />, path: "/admin/research-ml" },
+        ...(canAccessResearchMl ? [{ name: "Research ML", icon: <FlaskConical size={18} />, path: "/admin/research-ml" }] : []),
         {
           name: "Risk Alerts",
           icon: <BellRing size={18} />,
@@ -563,7 +566,7 @@ const PatientDirectory = ({ patients, loading, loadError, onInspectPatient }) =>
   );
 };
 
-const ModelMonitoring = () => {
+const ModelMonitoring = ({ canAccessResearchMl = false }) => {
   const [models, setModels] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -621,98 +624,140 @@ const ModelMonitoring = () => {
         <div className="admin-card py-12 text-center text-sm text-slate-500">No registered model metadata returned by server.</div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {models.map((model, i) => (
-            <div key={model.name || i} className="admin-card">
-              <div className="flex justify-between items-start mb-6">
-                <div>
-                  <h3 className="text-lg font-black text-slate-800">{model.name}</h3>
-                  {model.validation_status && (
-                    <span className="inline-block mt-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
-                      {model.validation_status === "internal_holdout_only_not_clinically_validated"
-                        ? "Research-Only • Internal Holdout • Not Clinically Validated"
-                        : model.validation_status}
-                    </span>
+          {models.map((rawModel, i) => {
+            const model = normalizeAdminModelEntry(rawModel);
+            return (
+              <div key={model.model_slug || model.name || i} className="admin-card">
+                <div className="flex justify-between items-start gap-2 mb-6">
+                  <div>
+                    <h3 className="text-lg font-black text-slate-800">{model.name}</h3>
+                    <div className="flex flex-wrap gap-1.5 mt-1">
+                      {model.validation_status && (
+                        <span className="inline-block px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                          {model.validation_status === "internal_holdout_only_not_clinically_validated"
+                            ? "Research-Only • Internal Holdout • Not Clinically Validated"
+                            : model.validation_status === "clinical_validation_unavailable"
+                            ? "Clinical Validation Unavailable"
+                            : model.validation_status}
+                        </span>
+                      )}
+                      {model.artifactVerified !== null && (
+                        <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-bold ${model.artifactVerified ? "bg-teal-50 border-teal-200 text-teal-800" : "bg-slate-100 border-slate-200 text-slate-600"}`}>
+                          {model.artifactVerified ? "Artifacts Verified" : "Artifacts Unverified"}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1.5">
+                      Algorithm: {model.algorithm || "Unspecified"}
+                      {model.model_version ? ` • v${model.model_version}` : ""}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Last trained: {model.lastTrained || "Unavailable"}
+                      {typeof model.test_sample_count === "number" ? ` • Holdout n=${model.test_sample_count}` : ""}
+                    </p>
+                    {model.inferenceStatus && (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Inference state: <code className="font-mono font-semibold text-slate-700">{model.inferenceStatus}</code>
+                        {!model.inferenceEnabled && " (metadata does not enable inference)"}
+                      </p>
+                    )}
+                    {model.dataset_provenance?.name && (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Dataset: {model.dataset_provenance.name}
+                        {typeof model.dataset_provenance.samples_total === "number"
+                          ? ` (n=${model.dataset_provenance.samples_total})`
+                          : ""}
+                      </p>
+                    )}
+                  </div>
+                  <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border shrink-0 ${model.statusBadgeClass}`}>
+                    {model.status}
+                  </span>
+                </div>
+
+                <div className="space-y-6">
+                  <div>
+                    <div className="flex justify-between items-end mb-2">
+                      <span className="text-xs font-black text-slate-400 uppercase">Held-Out Accuracy</span>
+                      <span className="text-xl font-black text-slate-800">
+                        {typeof model.accuracy === "number" ? `${model.accuracy}%` : "Unavailable"}
+                      </span>
+                    </div>
+                    <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${typeof model.accuracy === "number" ? Math.max(0, Math.min(100, model.accuracy)) : 0}%`,
+                          backgroundColor: model.color || "#0F9D8A",
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3 text-center">
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">Precision</span>
+                      <span className="text-xs font-bold text-slate-700">
+                        {typeof model.precision === "number" ? `${model.precision}%` : "—"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">Recall</span>
+                      <span className="text-xs font-bold text-slate-700">
+                        {typeof model.recall === "number" ? `${model.recall}%` : "—"}
+                      </span>
+                    </div>
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">AUC-ROC</span>
+                      <span className="text-xs font-bold text-slate-700">
+                        {typeof model.auc_roc === "number" ? `${model.auc_roc}%` : "—"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {(typeof model.f1_score === "number" ||
+                    typeof model.brier_score === "number" ||
+                    typeof model.ece10Bin === "number" ||
+                    typeof model.specificityPct === "number") && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                      <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                        <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">F1 Score</span>
+                        <span className="text-xs font-bold text-slate-700">
+                          {typeof model.f1_score === "number" ? `${model.f1_score}%` : "—"}
+                        </span>
+                      </div>
+                      <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                        <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">Specificity</span>
+                        <span className="text-xs font-bold text-slate-700">
+                          {typeof model.specificityPct === "number" ? `${model.specificityPct}%` : "—"}
+                        </span>
+                      </div>
+                      <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                        <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">Brier Score</span>
+                        <span className="text-xs font-bold text-slate-700">
+                          {typeof model.brier_score === "number" ? model.brier_score : "—"}
+                        </span>
+                      </div>
+                      <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+                        <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">10-Bin ECE</span>
+                        <span className="text-xs font-bold text-slate-700">
+                          {typeof model.ece10Bin === "number" ? model.ece10Bin : "—"}
+                        </span>
+                      </div>
+                    </div>
                   )}
-                  <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">
-                    Algorithm: {model.algorithm || "Unspecified"}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Last trained: {model.lastTrained || "Unavailable"}
-                    {typeof model.test_sample_count === "number" ? ` • Holdout n=${model.test_sample_count}` : ""}
-                  </p>
+
+                  {Array.isArray(model.limitations) && model.limitations.length > 0 && (
+                    <ul className="text-[11px] text-slate-600 space-y-1 bg-amber-50/50 border border-amber-200/70 rounded-xl p-3">
+                      {model.limitations.map((lim) => (
+                        <li key={lim}>• {lim}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${model.status === "Active" ? "bg-emerald-50 text-emerald-600 border border-emerald-100" : "bg-slate-50 text-slate-400 border border-slate-100"}`}>
-                  {model.status || "Unknown"}
-                </span>
               </div>
-
-              <div className="space-y-6">
-                <div>
-                  <div className="flex justify-between items-end mb-2">
-                    <span className="text-xs font-black text-slate-400 uppercase">Validation Accuracy</span>
-                    <span className="text-xl font-black text-slate-800">
-                      {typeof model.accuracy === "number" ? `${model.accuracy}%` : "Unavailable"}
-                    </span>
-                  </div>
-                  <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{
-                        width: `${typeof model.accuracy === "number" ? Math.max(0, Math.min(100, model.accuracy)) : 0}%`,
-                        backgroundColor: model.color || "#0F9D8A",
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3 text-center">
-                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">Precision</span>
-                    <span className="text-xs font-bold text-slate-700">
-                      {typeof model.precision === "number" ? `${model.precision}%` : "—"}
-                    </span>
-                  </div>
-                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">Recall</span>
-                    <span className="text-xs font-bold text-slate-700">
-                      {typeof model.recall === "number" ? `${model.recall}%` : "—"}
-                    </span>
-                  </div>
-                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">AUC-ROC</span>
-                    <span className="text-xs font-bold text-slate-700">
-                      {typeof model.auc_roc === "number" ? `${model.auc_roc}%` : "—"}
-                    </span>
-                  </div>
-                </div>
-
-                {(typeof model.f1_score === "number" || typeof model.brier_score === "number") && (
-                  <div className="grid grid-cols-2 gap-3 text-center">
-                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                      <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">F1 Score</span>
-                      <span className="text-xs font-bold text-slate-700">
-                        {typeof model.f1_score === "number" ? `${model.f1_score}%` : "—"}
-                      </span>
-                    </div>
-                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
-                      <span className="block text-[9px] font-black text-slate-400 uppercase mb-1">Brier Score</span>
-                      <span className="text-xs font-bold text-slate-700">
-                        {typeof model.brier_score === "number" ? model.brier_score : "—"}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {Array.isArray(model.limitations) && model.limitations.length > 0 && (
-                  <ul className="text-[11px] text-slate-600 space-y-1 bg-amber-50/50 border border-amber-200/70 rounded-xl p-3">
-                    {model.limitations.map((lim) => (
-                      <li key={lim}>• {lim}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -720,16 +765,18 @@ const ModelMonitoring = () => {
         <div>
           <h3 className="text-base font-black text-slate-800 mb-1">Real-Time Inference Latency Telemetry</h3>
           <p className="text-xs text-slate-600">
-            Model evaluation metrics, training dates, availability and live inference telemetry have not been verified. No clinical model capability is implied by these cards. Inspect verified research model artifacts and schema forms in the Research ML Workspace.
+            Live inference latency telemetry is not collected by the backend. When populated from SHA-256 verified artifacts, metrics reflect retrospective internal holdout splits only. No clinical model capability is implied by these cards.
           </p>
         </div>
-        <Link
-          to="/admin/research-ml"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-bold shrink-0 self-start sm:self-center"
-        >
-          <FlaskConical size={15} />
-          <span>Open Research ML Workspace</span>
-        </Link>
+        {canAccessResearchMl && (
+          <Link
+            to="/admin/research-ml"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F9D8A] hover:bg-teal-700 text-white text-xs font-bold shrink-0 self-start sm:self-center"
+          >
+            <FlaskConical size={15} />
+            <span>Open Research ML Workspace</span>
+          </Link>
+        )}
       </div>
     </div>
   );
@@ -1028,6 +1075,7 @@ const AdminPage = () => {
   const { showNotification } = useNotification();
   const { user } = useAuth();
   const canManagePatients = ["admin", "hospital_admin"].includes((user?.role || "").toLowerCase());
+  const canAccessResearchMl = isResearchMlAuthorizedRole(user?.role);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -1137,8 +1185,8 @@ const AdminPage = () => {
             <Route path="/registry" element={canManagePatients ? <PatientRegistry /> : <Navigate to="/admin" replace />} />
             <Route path="/encounters" element={canManagePatients ? <EncounterQueue /> : <Navigate to="/admin" replace />} />
             <Route path="/encounters/:encounterId" element={canManagePatients ? <EncounterDetail /> : <Navigate to="/admin" replace />} />
-            <Route path="/models" element={<ModelMonitoring />} />
-            <Route path="/research-ml" element={<ResearchMlWorkspace />} />
+            <Route path="/models" element={<ModelMonitoring canAccessResearchMl={canAccessResearchMl} />} />
+            <Route path="/research-ml" element={canAccessResearchMl ? <ResearchMlWorkspace /> : <Navigate to="/admin" replace />} />
             <Route
               path="/alerts"
               element={
