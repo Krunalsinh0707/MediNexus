@@ -1,5 +1,15 @@
 # Test and verification register
 
+## INT-FE-001 — 2026-12-11 (`integration/frontend-combined` from `2c708255acbce08d0f4f9ab1b427532ee8fe4f00`)
+
+- Merged commits: `7435247f9814cda7386a37104144ee2bc42a11d8` (`feature/frontend-report-workflow`), `1968263241c7c9015f91cccb467446fd78fb55b1` (`feature/frontend-research-ml`, merge commit `c48dba1`), and `cfd12eaba415585f50ecf93231e6a3ed671bcc8a` (`feature/frontend-final-polish`, merge commit `e77450b`); resolved `AdminPage.jsx` imports and `docs/shared/*` entries without dropping tests, routes, or fail-closed guards.
+- Frontend source unit tests (`node --test --test-timeout=15000 --test-concurrency=1` across `frontend/src/**/*.test.js`): **148 passed, 0 failed, 0 skipped** (`4626.55 ms`, exit 0).
+- Response-loss tooling tests (`node --test --test-timeout=15000 --test-concurrency=1` across `frontend/test_tools/*.test.js`): **28 passed, 0 failed, 0 skipped** (`1687.61 ms`, exit 0). Combined total: **176 passed, 0 failed, 0 skipped**.
+- Focused Research ML command (`npm.cmd --prefix frontend run test:research-ml`): **9 passed, 0 failed, 0 skipped** (`521.50 ms`, exit 0).
+- Targeted ESLint (`npx.cmd eslint` across all **55** new/modified `.js`/`.jsx` files in `2c70825..HEAD -- frontend/src`): **0 errors, 0 warnings** (exit 0).
+- Production Vite build (`npm.cmd --prefix frontend run build`, Vite v8.3.3): **3,176 modules transformed, built in 9.10s, exit 0**; `dist/` contains **0** references to `qa010a2`, `int001b`, or `test_tools` (chunk-size advisory warning only).
+- Diff & security guards: `git diff --check` exit 0; `python backend/scripts/check_tracked_uploads.py` exit 0 (`Upload tracking check passed: no runtime upload files tracked.`). Live backend/DB/browser execution remains `NOT_VERIFIED`.
+
 ## QA-BATCH-05A — 2026-12-09
 
 - Branch: `feature/frontend-final-polish` created from verified shared baseline `2c708255acbce08d0f4f9ab1b427532ee8fe4f00`; published branches `feature/frontend-report-workflow` (`7435247f9814cda7386a37104144ee2bc42a11d8`) and `feature/frontend-research-ml` (`1968263241c7c9015f91cccb467446fd78fb55b1`) untouched.
